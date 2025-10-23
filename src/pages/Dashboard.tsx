@@ -5,9 +5,10 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Plus, LogOut, FileUp, Download } from "lucide-react";
+import { Plus, LogOut, FileUp } from "lucide-react";
 import { toast } from "sonner";
 import { CreateListDialog } from "@/components/CreateListDialog";
+import { ImportLuaDialog } from "@/components/ImportLuaDialog";
 
 interface Lista {
   id: string;
@@ -26,6 +27,8 @@ const Dashboard = () => {
   const [listas, setListas] = useState<Lista[]>([]);
   const [loading, setLoading] = useState(true);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [selectedListaId, setSelectedListaId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -118,14 +121,6 @@ const Dashboard = () => {
             <Plus className="mr-2 h-4 w-4" />
             Nova Lista
           </Button>
-          <Button variant="outline">
-            <Download className="mr-2 h-4 w-4" />
-            Importar do GitHub
-          </Button>
-          <Button variant="outline">
-            <FileUp className="mr-2 h-4 w-4" />
-            Importar Ficheiro .lua
-          </Button>
         </div>
 
         {/* Lists Grid */}
@@ -144,41 +139,65 @@ const Dashboard = () => {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {listas.map((lista) => (
-              <Card
-                key={lista.id}
-                className="card-glass p-6 cursor-pointer transition-smooth hover:scale-105 hover:shadow-lg"
-                onClick={() => navigate(`/editor/${lista.id}`)}
-              >
-                <div className="flex justify-between items-start mb-4">
-                  <h3 className="text-lg font-semibold">{lista.nome}</h3>
-                  {getStatusBadge(lista)}
+              <Card key={lista.id} className="card-glass p-6 transition-smooth hover:shadow-lg">
+                <div
+                  className="cursor-pointer"
+                  onClick={() => navigate(`/editor/${lista.id}`)}
+                >
+                  <div className="flex justify-between items-start mb-4">
+                    <h3 className="text-lg font-semibold">{lista.nome}</h3>
+                    {getStatusBadge(lista)}
+                  </div>
+
+                  {lista.descricao && (
+                    <p className="text-sm text-muted-foreground mb-4 line-clamp-2">
+                      {lista.descricao}
+                    </p>
+                  )}
+
+                  <div className="flex justify-between items-center text-sm mb-4">
+                    <span className="text-muted-foreground">
+                      {lista.items?.[0]?.count || 0} items
+                    </span>
+                    <span className="text-muted-foreground">
+                      {formatDate(lista.updated_at)}
+                    </span>
+                  </div>
                 </div>
-                
-                {lista.descricao && (
-                  <p className="text-sm text-muted-foreground mb-4 line-clamp-2">
-                    {lista.descricao}
-                  </p>
-                )}
-                
-                <div className="flex justify-between items-center text-sm">
-                  <span className="text-muted-foreground">
-                    {lista.items?.[0]?.count || 0} items
-                  </span>
-                  <span className="text-muted-foreground">
-                    {formatDate(lista.updated_at)}
-                  </span>
-                </div>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedListaId(lista.id);
+                    setImportDialogOpen(true);
+                  }}
+                >
+                  <FileUp className="mr-2 h-4 w-4" />
+                  Importar .lua
+                </Button>
               </Card>
             ))}
           </div>
         )}
       </div>
 
-      <CreateListDialog 
-        open={createDialogOpen} 
+      <CreateListDialog
+        open={createDialogOpen}
         onOpenChange={setCreateDialogOpen}
         onSuccess={loadListas}
       />
+
+      {selectedListaId && (
+        <ImportLuaDialog
+          open={importDialogOpen}
+          onOpenChange={setImportDialogOpen}
+          listaId={selectedListaId}
+          onSuccess={loadListas}
+        />
+      )}
     </div>
   );
 };
