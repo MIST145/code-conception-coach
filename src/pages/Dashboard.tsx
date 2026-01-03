@@ -5,7 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Plus, LogOut, FileUp } from "lucide-react";
+import { Plus, LogOut, FileUp, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { CreateListDialog } from "@/components/CreateListDialog";
 import { ImportFileDialog } from "@/components/ImportFileDialog";
@@ -58,6 +58,36 @@ const Dashboard = () => {
       toast.error("Erro ao carregar listas: " + error.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const deleteLista = async (listaId: string, listaNome: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    
+    if (!confirm(`Tem certeza que deseja eliminar a lista "${listaNome}"? Esta ação é irreversível e eliminará todos os items associados.`)) {
+      return;
+    }
+
+    try {
+      // First delete all items in the list
+      const { error: itemsError } = await supabase
+        .from("items")
+        .delete()
+        .eq("lista_id", listaId);
+
+      if (itemsError) throw itemsError;
+
+      // Then delete the list itself
+      const { error } = await supabase
+        .from("listas")
+        .delete()
+        .eq("id", listaId);
+
+      if (error) throw error;
+      toast.success("Lista eliminada!");
+      loadListas();
+    } catch (error: any) {
+      toast.error("Erro ao eliminar lista: " + error.message);
     }
   };
 
@@ -165,19 +195,29 @@ const Dashboard = () => {
                   </div>
                 </div>
 
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="w-full"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedListaId(lista.id);
-                    setImportDialogOpen(true);
-                  }}
-                >
-                  <FileUp className="mr-2 h-4 w-4" />
-                  Importar Ficheiro
-                </Button>
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="flex-1"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedListaId(lista.id);
+                      setImportDialogOpen(true);
+                    }}
+                  >
+                    <FileUp className="mr-2 h-4 w-4" />
+                    Importar
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                    onClick={(e) => deleteLista(lista.id, lista.nome, e)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
               </Card>
             ))}
           </div>
