@@ -3,8 +3,9 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { Copy, Download } from "lucide-react";
+import { Copy, Download, FileJson, FileCode } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { generateLuaExport, generateJsonExport, ParsedItem } from "@/lib/fileParser";
 
 interface CodeTabProps {
   listaId: string;
@@ -14,22 +15,11 @@ interface Item {
   key: string;
   label: string;
   image: string;
-}
-
-interface Album {
-  id: string;
-  name: string;
-}
-
-interface AlbumItem {
-  album_id: string;
-  item_key: string;
+  media_type: string;
 }
 
 export const CodeTab = ({ listaId }: CodeTabProps) => {
   const [items, setItems] = useState<Item[]>([]);
-  const [albums, setAlbums] = useState<Album[]>([]);
-  const [albumItems, setAlbumItems] = useState<AlbumItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -38,19 +28,13 @@ export const CodeTab = ({ listaId }: CodeTabProps) => {
 
   const loadData = async () => {
     try {
-      const [itemsRes, albumsRes, albumItemsRes] = await Promise.all([
-        supabase.from("items").select("key, label, image").eq("lista_id", listaId),
-        supabase.from("albums").select("id, name").eq("lista_id", listaId),
-        supabase.from("album_items").select("album_id, item_key"),
-      ]);
+      const { data, error } = await supabase
+        .from("items")
+        .select("key, label, image, media_type")
+        .eq("lista_id", listaId);
 
-      if (itemsRes.error) throw itemsRes.error;
-      if (albumsRes.error) throw albumsRes.error;
-      if (albumItemsRes.error) throw albumItemsRes.error;
-
-      setItems(itemsRes.data || []);
-      setAlbums(albumsRes.data || []);
-      setAlbumItems(albumItemsRes.data || []);
+      if (error) throw error;
+      setItems(data || []);
     } catch (error: any) {
       toast.error("Erro ao carregar dados: " + error.message);
     } finally {
@@ -58,69 +42,38 @@ export const CodeTab = ({ listaId }: CodeTabProps) => {
     }
   };
 
-  const generateOldFormat = () => {
-    let code = "return {\n";
-    items.forEach((item) => {
-      code += `    ["${item.key}"] = {label = "${item.label}", weight = 1, stack = true, close = true, description = ""},\n`;
-    });
-    code += "}";
-    return code;
-  };
+  const pictures: ParsedItem[] = items
+    .filter(i => i.media_type === 'picture')
+    .map(i => ({ key: i.key, label: i.label, url: i.image, mediaType: 'picture' }));
+  
+  const gifs: ParsedItem[] = items
+    .filter(i => i.media_type === 'gif')
+    .map(i => ({ key: i.key, label: i.label, url: i.image, mediaType: 'gif' }));
+  
+  const videos: ParsedItem[] = items
+    .filter(i => i.media_type === 'video')
+    .map(i => ({ key: i.key, label: i.label, url: i.image, mediaType: 'video' }));
 
-  const generateNewFormat = () => {
-    let code = "return {\n";
-    code += "    Items = {\n";
-    items.forEach((item) => {
-      code += `        ["${item.key}"] = {\n`;
-      code += `            label = "${item.label}",\n`;
-      code += `            weight = 1,\n`;
-      code += `            stack = true,\n`;
-      code += `            close = true,\n`;
-      code += `            description = ""\n`;
-      code += `        },\n`;
-    });
-    code += "    },\n\n";
-
-    if (albums.length > 0) {
-      code += "    Albums = {\n";
-      albums.forEach((album) => {
-        const albumItemKeys = albumItems
-          .filter((ai) => ai.album_id === album.id)
-          .map((ai) => ai.item_key);
-
-        code += `        ["${album.name.toLowerCase().replace(/\s+/g, "_")}"] = {\n`;
-        code += `            label = "${album.name}",\n`;
-        code += `            items = {`;
-        albumItemKeys.forEach((key, idx) => {
-          code += `"${key}"`;
-          if (idx < albumItemKeys.length - 1) code += ", ";
-        });
-        code += `}\n`;
-        code += `        },\n`;
-      });
-      code += "    }\n";
-    }
-
-    code += "}";
-    return code;
-  };
+  const luaCode = generateLuaExport(pictures, gifs, videos);
+  const jsonData = generateJsonExport(pictures, gifs, videos);
+  const jsonCode = JSON.stringify(jsonData, null, 2);
 
   const copyToClipboard = (code: string, format: string) => {
     navigator.clipboard.writeText(code);
     toast.success(`Código ${format} copiado!`);
   };
 
-  const downloadFile = (code: string, format: string) => {
+  const downloadFile = (code: string, filename: string) => {
     const blob = new Blob([code], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `items_${format.toLowerCase()}.lua`;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    toast.success(`Ficheiro ${format} descarregado!`);
+    toast.success(`Ficheiro ${filename} descarregado!`);
   };
 
   if (loading) {
@@ -132,33 +85,36 @@ export const CodeTab = ({ listaId }: CodeTabProps) => {
     );
   }
 
-  const oldFormatCode = generateOldFormat();
-  const newFormatCode = generateNewFormat();
-
   return (
     <div className="space-y-4">
       <Card className="card-glass p-4">
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h3 className="text-lg font-semibold">💻 Código Lua Gerado</h3>
+            <h3 className="text-lg font-semibold">💻 Exportar Base de Dados</h3>
             <p className="text-sm text-muted-foreground">
-              {items.length} items • {albums.length} álbuns
+              {pictures.length} imagens • {gifs.length} gifs • {videos.length} vídeos
             </p>
           </div>
         </div>
 
-        <Tabs defaultValue="new" className="w-full">
+        <Tabs defaultValue="lua" className="w-full">
           <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="new">Formato Novo (com Álbuns)</TabsTrigger>
-            <TabsTrigger value="old">Formato Antigo</TabsTrigger>
+            <TabsTrigger value="lua" className="flex items-center gap-2">
+              <FileCode className="h-4 w-4" />
+              Lua
+            </TabsTrigger>
+            <TabsTrigger value="json" className="flex items-center gap-2">
+              <FileJson className="h-4 w-4" />
+              JSON
+            </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="new" className="space-y-3">
+          <TabsContent value="lua" className="space-y-3">
             <div className="flex gap-2">
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => copyToClipboard(newFormatCode, "Novo")}
+                onClick={() => copyToClipboard(luaCode, "Lua")}
               >
                 <Copy className="mr-2 h-4 w-4" />
                 Copiar
@@ -166,23 +122,23 @@ export const CodeTab = ({ listaId }: CodeTabProps) => {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => downloadFile(newFormatCode, "Novo")}
+                onClick={() => downloadFile(luaCode, "database_export.lua")}
               >
                 <Download className="mr-2 h-4 w-4" />
                 Descarregar .lua
               </Button>
             </div>
-            <pre className="bg-background/50 p-4 rounded-lg overflow-x-auto text-xs">
-              <code>{newFormatCode}</code>
+            <pre className="bg-background/50 p-4 rounded-lg overflow-x-auto text-xs max-h-96">
+              <code>{luaCode}</code>
             </pre>
           </TabsContent>
 
-          <TabsContent value="old" className="space-y-3">
+          <TabsContent value="json" className="space-y-3">
             <div className="flex gap-2">
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => copyToClipboard(oldFormatCode, "Antigo")}
+                onClick={() => copyToClipboard(jsonCode, "JSON")}
               >
                 <Copy className="mr-2 h-4 w-4" />
                 Copiar
@@ -190,14 +146,14 @@ export const CodeTab = ({ listaId }: CodeTabProps) => {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => downloadFile(oldFormatCode, "Antigo")}
+                onClick={() => downloadFile(jsonCode, "database_export.json")}
               >
                 <Download className="mr-2 h-4 w-4" />
-                Descarregar .lua
+                Descarregar .json
               </Button>
             </div>
-            <pre className="bg-background/50 p-4 rounded-lg overflow-x-auto text-xs">
-              <code>{oldFormatCode}</code>
+            <pre className="bg-background/50 p-4 rounded-lg overflow-x-auto text-xs max-h-96">
+              <code>{jsonCode}</code>
             </pre>
           </TabsContent>
         </Tabs>

@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Plus, LogOut, FileUp } from "lucide-react";
 import { toast } from "sonner";
 import { CreateListDialog } from "@/components/CreateListDialog";
-import { ImportLuaDialog } from "@/components/ImportLuaDialog";
+import { ImportFileDialog } from "@/components/ImportFileDialog";
 
 interface Lista {
   id: string;
@@ -176,7 +176,7 @@ const Dashboard = () => {
                   }}
                 >
                   <FileUp className="mr-2 h-4 w-4" />
-                  Importar .lua
+                  Importar Ficheiro
                 </Button>
               </Card>
             ))}
@@ -191,7 +191,7 @@ const Dashboard = () => {
       />
 
       {selectedListaId && (
-        <ImportLuaDialog
+        <ImportFileDialog
           open={importDialogOpen}
           onOpenChange={setImportDialogOpen}
           listaId={selectedListaId}
