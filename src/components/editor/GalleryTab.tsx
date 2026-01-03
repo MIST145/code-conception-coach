@@ -4,10 +4,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Search, FileUp, Image, Film, Video } from "lucide-react";
+import { Search, FileUp, Image, Film, Video, Plus, Grid3X3, List, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { MediaGrid } from "./MediaGrid";
 import { ItemDetailDialog } from "./ItemDetailDialog";
+import { CreateItemDialog } from "./CreateItemDialog";
+import { FullscreenPreview } from "./FullscreenPreview";
 import { ImportFileDialog } from "@/components/ImportFileDialog";
 
 interface Item {
@@ -29,7 +31,12 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedItem, setSelectedItem] = useState<Item | null>(null);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("pictures");
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
+  const [fullscreenItem, setFullscreenItem] = useState<Item | null>(null);
+  const [fullscreenIndex, setFullscreenIndex] = useState(0);
 
   useEffect(() => {
     loadItems();
@@ -80,9 +87,72 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
 
       if (error) throw error;
       toast.success("Item eliminado!");
+      setSelectedItems(prev => {
+        const next = new Set(prev);
+        next.delete(itemId);
+        return next;
+      });
       loadItems();
     } catch (error: any) {
       toast.error("Erro ao eliminar item: " + error.message);
+    }
+  };
+
+  const deleteSelectedItems = async () => {
+    if (selectedItems.size === 0) return;
+    
+    if (!confirm(`Tem certeza que deseja eliminar ${selectedItems.size} items?`)) {
+      return;
+    }
+
+    try {
+      const { error } = await supabase
+        .from("items")
+        .delete()
+        .in("id", Array.from(selectedItems));
+
+      if (error) throw error;
+      toast.success(`${selectedItems.size} items eliminados!`);
+      setSelectedItems(new Set());
+      loadItems();
+    } catch (error: any) {
+      toast.error("Erro ao eliminar items: " + error.message);
+    }
+  };
+
+  const toggleSelectItem = (itemId: string) => {
+    setSelectedItems(prev => {
+      const next = new Set(prev);
+      if (next.has(itemId)) {
+        next.delete(itemId);
+      } else {
+        next.add(itemId);
+      }
+      return next;
+    });
+  };
+
+  const handleFullscreen = (item: Item) => {
+    const currentItems = getCurrentItems();
+    const index = currentItems.findIndex(i => i.id === item.id);
+    setFullscreenIndex(index);
+    setFullscreenItem(item);
+  };
+
+  const getCurrentItems = () => {
+    switch (activeTab) {
+      case 'pictures': return filterItems('picture');
+      case 'gifs': return filterItems('gif');
+      case 'videos': return filterItems('video');
+      default: return [];
+    }
+  };
+
+  const getCurrentMediaType = (): 'picture' | 'gif' | 'video' => {
+    switch (activeTab) {
+      case 'gifs': return 'gif';
+      case 'videos': return 'video';
+      default: return 'picture';
     }
   };
 
@@ -106,8 +176,8 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
   return (
     <div className="space-y-6">
       {/* Actions Bar */}
-      <div className="flex gap-3">
-        <div className="relative flex-1">
+      <div className="flex gap-3 flex-wrap">
+        <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder="Pesquisar items..."
@@ -116,10 +186,36 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
             className="pl-10"
           />
         </div>
+        <div className="flex gap-2">
+          <Button 
+            variant={viewMode === 'grid' ? 'default' : 'outline'} 
+            size="icon"
+            onClick={() => setViewMode('grid')}
+          >
+            <Grid3X3 className="h-4 w-4" />
+          </Button>
+          <Button 
+            variant={viewMode === 'list' ? 'default' : 'outline'} 
+            size="icon"
+            onClick={() => setViewMode('list')}
+          >
+            <List className="h-4 w-4" />
+          </Button>
+        </div>
+        <Button variant="outline" onClick={() => setCreateDialogOpen(true)}>
+          <Plus className="mr-2 h-4 w-4" />
+          Criar Item
+        </Button>
         <Button onClick={() => setImportDialogOpen(true)}>
           <FileUp className="mr-2 h-4 w-4" />
           Importar
         </Button>
+        {selectedItems.size > 0 && (
+          <Button variant="destructive" onClick={deleteSelectedItems}>
+            <Trash2 className="mr-2 h-4 w-4" />
+            Eliminar ({selectedItems.size})
+          </Button>
+        )}
       </div>
 
       {/* Stats */}
@@ -163,7 +259,11 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
           <MediaGrid
             items={pictures}
             mediaType="picture"
+            viewMode={viewMode}
+            selectedItems={selectedItems}
+            onToggleSelect={toggleSelectItem}
             onItemClick={setSelectedItem}
+            onFullscreen={handleFullscreen}
             onDelete={deleteItem}
             emptyMessage="Sem imagens"
             emptyIcon="🖼️"
@@ -174,7 +274,11 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
           <MediaGrid
             items={gifs}
             mediaType="gif"
+            viewMode={viewMode}
+            selectedItems={selectedItems}
+            onToggleSelect={toggleSelectItem}
             onItemClick={setSelectedItem}
+            onFullscreen={handleFullscreen}
             onDelete={deleteItem}
             emptyMessage="Sem GIFs"
             emptyIcon="🎞️"
@@ -185,7 +289,11 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
           <MediaGrid
             items={videos}
             mediaType="video"
+            viewMode={viewMode}
+            selectedItems={selectedItems}
+            onToggleSelect={toggleSelectItem}
             onItemClick={setSelectedItem}
+            onFullscreen={handleFullscreen}
             onDelete={deleteItem}
             emptyMessage="Sem vídeos"
             emptyIcon="🎬"
@@ -200,12 +308,33 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
         onSuccess={loadItems}
       />
 
+      <CreateItemDialog
+        open={createDialogOpen}
+        onOpenChange={setCreateDialogOpen}
+        listaId={listaId}
+        defaultMediaType={getCurrentMediaType()}
+        onSuccess={loadItems}
+      />
+
       {selectedItem && (
         <ItemDetailDialog
           item={selectedItem}
           open={!!selectedItem}
           onOpenChange={(open) => !open && setSelectedItem(null)}
           onSuccess={loadItems}
+        />
+      )}
+
+      {fullscreenItem && (
+        <FullscreenPreview
+          items={getCurrentItems()}
+          currentIndex={fullscreenIndex}
+          open={!!fullscreenItem}
+          onOpenChange={(open) => !open && setFullscreenItem(null)}
+          onNavigate={(index) => {
+            setFullscreenIndex(index);
+            setFullscreenItem(getCurrentItems()[index]);
+          }}
         />
       )}
     </div>
