@@ -3,16 +3,19 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
-import { Plus, Search, Trash2 } from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Search, FileUp, Image, Film, Video } from "lucide-react";
 import { toast } from "sonner";
-import { CreateItemDialog } from "./CreateItemDialog";
+import { MediaGrid } from "./MediaGrid";
 import { ItemDetailDialog } from "./ItemDetailDialog";
+import { ImportFileDialog } from "@/components/ImportFileDialog";
 
 interface Item {
   id: string;
   key: string;
   label: string;
   image: string;
+  media_type: string;
   created_at: string;
 }
 
@@ -22,19 +25,15 @@ interface GalleryTabProps {
 
 export const GalleryTab = ({ listaId }: GalleryTabProps) => {
   const [items, setItems] = useState<Item[]>([]);
-  const [filteredItems, setFilteredItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
-  const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<Item | null>(null);
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState("pictures");
 
   useEffect(() => {
     loadItems();
   }, [listaId]);
-
-  useEffect(() => {
-    filterItems();
-  }, [searchQuery, items]);
 
   const loadItems = async () => {
     try {
@@ -53,19 +52,19 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
     }
   };
 
-  const filterItems = () => {
-    if (!searchQuery.trim()) {
-      setFilteredItems(items);
-      return;
+  const filterItems = (mediaType: string) => {
+    let filtered = items.filter(item => item.media_type === mediaType);
+    
+    if (searchQuery.trim()) {
+      const query = searchQuery.toLowerCase();
+      filtered = filtered.filter(
+        (item) =>
+          item.label.toLowerCase().includes(query) ||
+          item.key.toLowerCase().includes(query)
+      );
     }
-
-    const query = searchQuery.toLowerCase();
-    const filtered = items.filter(
-      (item) =>
-        item.label.toLowerCase().includes(query) ||
-        item.key.toLowerCase().includes(query)
-    );
-    setFilteredItems(filtered);
+    
+    return filtered;
   };
 
   const deleteItem = async (itemId: string, itemLabel: string) => {
@@ -86,6 +85,14 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
       toast.error("Erro ao eliminar item: " + error.message);
     }
   };
+
+  const pictures = filterItems('picture');
+  const gifs = filterItems('gif');
+  const videos = filterItems('video');
+
+  const totalPictures = items.filter(i => i.media_type === 'picture').length;
+  const totalGifs = items.filter(i => i.media_type === 'gif').length;
+  const totalVideos = items.filter(i => i.media_type === 'video').length;
 
   if (loading) {
     return (
@@ -109,89 +116,86 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
             className="pl-10"
           />
         </div>
-        <Button onClick={() => setCreateDialogOpen(true)}>
-          <Plus className="mr-2 h-4 w-4" />
-          Novo Item
+        <Button onClick={() => setImportDialogOpen(true)}>
+          <FileUp className="mr-2 h-4 w-4" />
+          Importar
         </Button>
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-4 gap-4">
         <Card className="card-glass p-4 text-center">
           <div className="text-2xl font-bold">{items.length}</div>
-          <div className="text-sm text-muted-foreground">Total Items</div>
+          <div className="text-sm text-muted-foreground">Total</div>
         </Card>
         <Card className="card-glass p-4 text-center">
-          <div className="text-2xl font-bold">{filteredItems.length}</div>
-          <div className="text-sm text-muted-foreground">Visíveis</div>
+          <div className="text-2xl font-bold text-blue-400">{totalPictures}</div>
+          <div className="text-sm text-muted-foreground">Imagens</div>
         </Card>
         <Card className="card-glass p-4 text-center">
-          <div className="text-2xl font-bold">0</div>
-          <div className="text-sm text-muted-foreground">Selecionados</div>
+          <div className="text-2xl font-bold text-purple-400">{totalGifs}</div>
+          <div className="text-sm text-muted-foreground">GIFs</div>
+        </Card>
+        <Card className="card-glass p-4 text-center">
+          <div className="text-2xl font-bold text-green-400">{totalVideos}</div>
+          <div className="text-sm text-muted-foreground">Vídeos</div>
         </Card>
       </div>
 
-      {/* Items Grid */}
-      {filteredItems.length === 0 ? (
-        <Card className="card-glass p-12 text-center">
-          <div className="text-6xl mb-4">📷</div>
-          <h3 className="text-xl font-semibold mb-2">
-            {items.length === 0 ? "Nenhum item na lista" : "Nenhum resultado"}
-          </h3>
-          <p className="text-muted-foreground mb-6">
-            {items.length === 0
-              ? "Crie seu primeiro item para começar"
-              : `Nenhum resultado para "${searchQuery}"`}
-          </p>
-          {items.length === 0 && (
-            <Button onClick={() => setCreateDialogOpen(true)}>
-              <Plus className="mr-2 h-4 w-4" />
-              Criar Primeiro Item
-            </Button>
-          )}
-        </Card>
-      ) : (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-          {filteredItems.map((item) => (
-            <Card
-              key={item.id}
-              className="card-glass group relative cursor-pointer transition-smooth hover:scale-105"
-              onClick={() => setSelectedItem(item)}
-            >
-              <div className="aspect-square relative overflow-hidden rounded-t-lg">
-                <img
-                  src={item.image}
-                  alt={item.label}
-                  className="w-full h-full object-contain p-4"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src =
-                      "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Crect fill='%23333' width='100' height='100'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23666' font-size='40'%3E❌%3C/text%3E%3C/svg%3E";
-                  }}
-                />
-                <Button
-                  size="icon"
-                  variant="destructive"
-                  className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    deleteItem(item.id, item.label);
-                  }}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              </div>
-              <div className="p-3">
-                <p className="text-sm font-medium truncate">{item.label}</p>
-                <p className="text-xs text-muted-foreground truncate">{item.key}</p>
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
+      {/* Media Tabs */}
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+        <TabsList className="grid w-full grid-cols-3 mb-6">
+          <TabsTrigger value="pictures" className="flex items-center gap-2">
+            <Image className="h-4 w-4" />
+            Imagens ({pictures.length})
+          </TabsTrigger>
+          <TabsTrigger value="gifs" className="flex items-center gap-2">
+            <Film className="h-4 w-4" />
+            GIFs ({gifs.length})
+          </TabsTrigger>
+          <TabsTrigger value="videos" className="flex items-center gap-2">
+            <Video className="h-4 w-4" />
+            Vídeos ({videos.length})
+          </TabsTrigger>
+        </TabsList>
 
-      <CreateItemDialog
-        open={createDialogOpen}
-        onOpenChange={setCreateDialogOpen}
+        <TabsContent value="pictures">
+          <MediaGrid
+            items={pictures}
+            mediaType="picture"
+            onItemClick={setSelectedItem}
+            onDelete={deleteItem}
+            emptyMessage="Sem imagens"
+            emptyIcon="🖼️"
+          />
+        </TabsContent>
+
+        <TabsContent value="gifs">
+          <MediaGrid
+            items={gifs}
+            mediaType="gif"
+            onItemClick={setSelectedItem}
+            onDelete={deleteItem}
+            emptyMessage="Sem GIFs"
+            emptyIcon="🎞️"
+          />
+        </TabsContent>
+
+        <TabsContent value="videos">
+          <MediaGrid
+            items={videos}
+            mediaType="video"
+            onItemClick={setSelectedItem}
+            onDelete={deleteItem}
+            emptyMessage="Sem vídeos"
+            emptyIcon="🎬"
+          />
+        </TabsContent>
+      </Tabs>
+
+      <ImportFileDialog
+        open={importDialogOpen}
+        onOpenChange={setImportDialogOpen}
         listaId={listaId}
         onSuccess={loadItems}
       />

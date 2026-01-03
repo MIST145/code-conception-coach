@@ -7,7 +7,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ArrowLeft, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { GalleryTab } from "@/components/editor/GalleryTab";
-import { AlbumsTab } from "@/components/editor/AlbumsTab";
 import { CodeTab } from "@/components/editor/CodeTab";
 
 interface Lista {
@@ -88,18 +87,13 @@ const Editor = () => {
 
         {/* Tabs */}
         <Tabs defaultValue="gallery" className="w-full">
-          <TabsList className="grid w-full grid-cols-3 mb-6">
+          <TabsList className="grid w-full grid-cols-2 mb-6">
             <TabsTrigger value="gallery">🖼️ Galeria</TabsTrigger>
-            <TabsTrigger value="albums">🗂️ Álbuns</TabsTrigger>
             <TabsTrigger value="code">💻 Código</TabsTrigger>
           </TabsList>
 
           <TabsContent value="gallery">
             <GalleryTab listaId={lista.id} />
-          </TabsContent>
-
-          <TabsContent value="albums">
-            <AlbumsTab listaId={lista.id} />
           </TabsContent>
 
           <TabsContent value="code">
