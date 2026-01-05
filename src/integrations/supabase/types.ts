@@ -78,6 +78,7 @@ export type Database = {
           label: string
           lista_id: string
           media_type: string
+          sort_order: number | null
           updated_at: string
         }
         Insert: {
@@ -88,6 +89,7 @@ export type Database = {
           label: string
           lista_id: string
           media_type?: string
+          sort_order?: number | null
           updated_at?: string
         }
         Update: {
@@ -98,6 +100,7 @@ export type Database = {
           label?: string
           lista_id?: string
           media_type?: string
+          sort_order?: number | null
           updated_at?: string
         }
         Relationships: [
