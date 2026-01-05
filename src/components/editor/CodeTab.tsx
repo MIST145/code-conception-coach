@@ -1,14 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { Copy, Download, FileJson, FileCode } from "lucide-react";
+import { Copy, Download, FileJson, FileCode, Search, FileText } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { generateLuaExport, generateJsonExport, ParsedItem } from "@/lib/fileParser";
 
 interface CodeTabProps {
   listaId: string;
+  listaNome?: string;
 }
 
 interface Item {
@@ -18,9 +20,10 @@ interface Item {
   media_type: string;
 }
 
-export const CodeTab = ({ listaId }: CodeTabProps) => {
+export const CodeTab = ({ listaId, listaNome = "lista" }: CodeTabProps) => {
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
     loadData();
@@ -42,15 +45,27 @@ export const CodeTab = ({ listaId }: CodeTabProps) => {
     }
   };
 
-  const pictures: ParsedItem[] = items
+  const filteredItems = useMemo(() => {
+    if (!searchQuery.trim()) return items;
+    
+    const query = searchQuery.toLowerCase();
+    return items.filter(
+      (item) =>
+        item.label.toLowerCase().includes(query) ||
+        item.key.toLowerCase().includes(query) ||
+        item.image.toLowerCase().includes(query)
+    );
+  }, [items, searchQuery]);
+
+  const pictures: ParsedItem[] = filteredItems
     .filter(i => i.media_type === 'picture')
     .map(i => ({ key: i.key, label: i.label, url: i.image, mediaType: 'picture' }));
   
-  const gifs: ParsedItem[] = items
+  const gifs: ParsedItem[] = filteredItems
     .filter(i => i.media_type === 'gif')
     .map(i => ({ key: i.key, label: i.label, url: i.image, mediaType: 'gif' }));
   
-  const videos: ParsedItem[] = items
+  const videos: ParsedItem[] = filteredItems
     .filter(i => i.media_type === 'video')
     .map(i => ({ key: i.key, label: i.label, url: i.image, mediaType: 'video' }));
 
@@ -63,7 +78,8 @@ export const CodeTab = ({ listaId }: CodeTabProps) => {
     toast.success(`Código ${format} copiado!`);
   };
 
-  const downloadFile = (code: string, filename: string) => {
+  const downloadFile = (code: string, extension: string) => {
+    const filename = `${listaNome.replace(/\s+/g, '_')}_export.${extension}`;
     const blob = new Blob([code], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -88,17 +104,27 @@ export const CodeTab = ({ listaId }: CodeTabProps) => {
   return (
     <div className="space-y-4">
       <Card className="card-glass p-4">
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-4">
           <div>
             <h3 className="text-lg font-semibold">💻 Exportar Base de Dados</h3>
             <p className="text-sm text-muted-foreground">
               {pictures.length} imagens • {gifs.length} gifs • {videos.length} vídeos
+              {searchQuery && ` (filtrado de ${items.length} total)`}
             </p>
+          </div>
+          <div className="relative w-full sm:w-64">
+            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              placeholder="Pesquisar no código..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-10"
+            />
           </div>
         </div>
 
         <Tabs defaultValue="lua" className="w-full">
-          <TabsList className="grid w-full grid-cols-2">
+          <TabsList className="grid w-full grid-cols-3">
             <TabsTrigger value="lua" className="flex items-center gap-2">
               <FileCode className="h-4 w-4" />
               Lua
@@ -106,6 +132,10 @@ export const CodeTab = ({ listaId }: CodeTabProps) => {
             <TabsTrigger value="json" className="flex items-center gap-2">
               <FileJson className="h-4 w-4" />
               JSON
+            </TabsTrigger>
+            <TabsTrigger value="txt" className="flex items-center gap-2">
+              <FileText className="h-4 w-4" />
+              TXT
             </TabsTrigger>
           </TabsList>
 
@@ -122,7 +152,7 @@ export const CodeTab = ({ listaId }: CodeTabProps) => {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => downloadFile(luaCode, "database_export.lua")}
+                onClick={() => downloadFile(luaCode, "lua")}
               >
                 <Download className="mr-2 h-4 w-4" />
                 Descarregar .lua
@@ -146,7 +176,7 @@ export const CodeTab = ({ listaId }: CodeTabProps) => {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => downloadFile(jsonCode, "database_export.json")}
+                onClick={() => downloadFile(jsonCode, "json")}
               >
                 <Download className="mr-2 h-4 w-4" />
                 Descarregar .json
@@ -154,6 +184,30 @@ export const CodeTab = ({ listaId }: CodeTabProps) => {
             </div>
             <pre className="bg-background/50 p-4 rounded-lg overflow-x-auto text-xs max-h-96">
               <code>{jsonCode}</code>
+            </pre>
+          </TabsContent>
+
+          <TabsContent value="txt" className="space-y-3">
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => copyToClipboard(luaCode, "TXT")}
+              >
+                <Copy className="mr-2 h-4 w-4" />
+                Copiar
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => downloadFile(luaCode, "txt")}
+              >
+                <Download className="mr-2 h-4 w-4" />
+                Descarregar .txt
+              </Button>
+            </div>
+            <pre className="bg-background/50 p-4 rounded-lg overflow-x-auto text-xs max-h-96">
+              <code>{luaCode}</code>
             </pre>
           </TabsContent>
         </Tabs>

@@ -1,16 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Search, FileUp, Image, Film, Video, Plus, Grid3X3, List, Trash2 } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { Search, FileUp, Image, Film, Video, Plus, Grid3X3, List, Trash2, Download, GripVertical } from "lucide-react";
 import { toast } from "sonner";
 import { MediaGrid } from "./MediaGrid";
 import { ItemDetailDialog } from "./ItemDetailDialog";
 import { CreateItemDialog } from "./CreateItemDialog";
 import { FullscreenPreview } from "./FullscreenPreview";
 import { ImportFileDialog } from "@/components/ImportFileDialog";
+import { ExportDialog } from "./ExportDialog";
+import { PaginationControls } from "./PaginationControls";
+import { AdvancedFilters, SortField, SortOrder } from "./AdvancedFilters";
 
 interface Item {
   id: string;
@@ -19,36 +24,56 @@ interface Item {
   image: string;
   media_type: string;
   created_at: string;
+  sort_order?: number;
 }
 
 interface GalleryTabProps {
   listaId: string;
+  listaNome?: string;
 }
 
-export const GalleryTab = ({ listaId }: GalleryTabProps) => {
+export const GalleryTab = ({ listaId, listaNome = "lista" }: GalleryTabProps) => {
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedItem, setSelectedItem] = useState<Item | null>(null);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("pictures");
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
   const [fullscreenItem, setFullscreenItem] = useState<Item | null>(null);
   const [fullscreenIndex, setFullscreenIndex] = useState(0);
+  
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState(24);
+  
+  // Advanced filters state
+  const [sortField, setSortField] = useState<SortField>('sort_order');
+  const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  
+  // Drag and drop state
+  const [isDragEnabled, setIsDragEnabled] = useState(false);
 
   useEffect(() => {
     loadItems();
   }, [listaId]);
+
+  // Reset to page 1 when filters change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, activeTab, sortField, sortOrder, dateFrom, dateTo]);
 
   const loadItems = async () => {
     try {
       const { data, error } = await supabase
         .from("items")
         .select("*")
-        .eq("lista_id", listaId)
-        .order("created_at", { ascending: false });
+        .eq("lista_id", listaId);
 
       if (error) throw error;
       setItems(data || []);
@@ -59,9 +84,22 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
     }
   };
 
-  const filterItems = (mediaType: string) => {
+  // Filter and sort items
+  const getFilteredItems = (mediaType: string) => {
     let filtered = items.filter(item => item.media_type === mediaType);
     
+    // Apply date filters
+    if (dateFrom) {
+      const fromDate = new Date(dateFrom);
+      filtered = filtered.filter(item => new Date(item.created_at) >= fromDate);
+    }
+    if (dateTo) {
+      const toDate = new Date(dateTo);
+      toDate.setHours(23, 59, 59, 999);
+      filtered = filtered.filter(item => new Date(item.created_at) <= toDate);
+    }
+    
+    // Apply search (global search across all items)
     if (searchQuery.trim()) {
       const query = searchQuery.toLowerCase();
       filtered = filtered.filter(
@@ -71,8 +109,56 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
       );
     }
     
+    // Apply sorting
+    filtered.sort((a, b) => {
+      let comparison = 0;
+      switch (sortField) {
+        case 'created_at':
+          comparison = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+          break;
+        case 'label':
+          comparison = a.label.localeCompare(b.label);
+          break;
+        case 'key':
+          comparison = a.key.localeCompare(b.key);
+          break;
+        case 'sort_order':
+        default:
+          comparison = (a.sort_order || 0) - (b.sort_order || 0);
+          break;
+      }
+      return sortOrder === 'desc' ? -comparison : comparison;
+    });
+    
     return filtered;
   };
+
+  // Paginate items for current page
+  const getPaginatedItems = (filteredItems: Item[]) => {
+    const startIndex = (currentPage - 1) * itemsPerPage;
+    return filteredItems.slice(startIndex, startIndex + itemsPerPage);
+  };
+
+  const pictures = useMemo(() => getFilteredItems('picture'), [items, searchQuery, sortField, sortOrder, dateFrom, dateTo]);
+  const gifs = useMemo(() => getFilteredItems('gif'), [items, searchQuery, sortField, sortOrder, dateFrom, dateTo]);
+  const videos = useMemo(() => getFilteredItems('video'), [items, searchQuery, sortField, sortOrder, dateFrom, dateTo]);
+
+  const getCurrentFilteredItems = () => {
+    switch (activeTab) {
+      case 'pictures': return pictures;
+      case 'gifs': return gifs;
+      case 'videos': return videos;
+      default: return [];
+    }
+  };
+
+  const currentFilteredItems = getCurrentFilteredItems();
+  const totalPages = Math.ceil(currentFilteredItems.length / itemsPerPage);
+  const paginatedItems = getPaginatedItems(currentFilteredItems);
+
+  const totalPictures = items.filter(i => i.media_type === 'picture').length;
+  const totalGifs = items.filter(i => i.media_type === 'gif').length;
+  const totalVideos = items.filter(i => i.media_type === 'video').length;
 
   const deleteItem = async (itemId: string, itemLabel: string) => {
     if (!confirm(`Tem certeza que deseja eliminar "${itemLabel}"?`)) {
@@ -133,19 +219,9 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
   };
 
   const handleFullscreen = (item: Item) => {
-    const currentItems = getCurrentItems();
-    const index = currentItems.findIndex(i => i.id === item.id);
+    const index = currentFilteredItems.findIndex(i => i.id === item.id);
     setFullscreenIndex(index);
     setFullscreenItem(item);
-  };
-
-  const getCurrentItems = () => {
-    switch (activeTab) {
-      case 'pictures': return filterItems('picture');
-      case 'gifs': return filterItems('gif');
-      case 'videos': return filterItems('video');
-      default: return [];
-    }
   };
 
   const getCurrentMediaType = (): 'picture' | 'gif' | 'video' => {
@@ -156,13 +232,44 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
     }
   };
 
-  const pictures = filterItems('picture');
-  const gifs = filterItems('gif');
-  const videos = filterItems('video');
+  const handleReorder = async (reorderedItems: Item[]) => {
+    // Update local state immediately for smooth UX
+    const mediaType = getCurrentMediaType();
+    const otherItems = items.filter(item => item.media_type !== mediaType);
+    const updatedItems = reorderedItems.map((item, index) => ({
+      ...item,
+      sort_order: index + 1
+    }));
+    setItems([...otherItems, ...updatedItems]);
 
-  const totalPictures = items.filter(i => i.media_type === 'picture').length;
-  const totalGifs = items.filter(i => i.media_type === 'gif').length;
-  const totalVideos = items.filter(i => i.media_type === 'video').length;
+    // Update in database
+    try {
+      const updates = updatedItems.map((item, index) => 
+        supabase
+          .from("items")
+          .update({ sort_order: index + 1 })
+          .eq("id", item.id)
+      );
+      
+      await Promise.all(updates);
+      toast.success("Ordem atualizada!");
+    } catch (error: any) {
+      toast.error("Erro ao atualizar ordem: " + error.message);
+      loadItems(); // Reload to get correct state
+    }
+  };
+
+  const clearFilters = () => {
+    setSortField('sort_order');
+    setSortOrder('asc');
+    setDateFrom('');
+    setDateTo('');
+  };
+
+  const handleItemsPerPageChange = (count: number) => {
+    setItemsPerPage(count);
+    setCurrentPage(1);
+  };
 
   if (loading) {
     return (
@@ -180,7 +287,7 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
         <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Pesquisar items..."
+            placeholder="Pesquisar em todos os items..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="pl-10"
@@ -202,9 +309,33 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
             <List className="h-4 w-4" />
           </Button>
         </div>
+        <AdvancedFilters
+          sortField={sortField}
+          sortOrder={sortOrder}
+          dateFrom={dateFrom}
+          dateTo={dateTo}
+          onSortFieldChange={setSortField}
+          onSortOrderChange={setSortOrder}
+          onDateFromChange={setDateFrom}
+          onDateToChange={setDateTo}
+          onClearFilters={clearFilters}
+        />
+        <div className="flex items-center gap-2 px-3 border rounded-md bg-muted/50">
+          <GripVertical className="h-4 w-4 text-muted-foreground" />
+          <Label htmlFor="drag-mode" className="text-sm cursor-pointer">Arrastar</Label>
+          <Switch
+            id="drag-mode"
+            checked={isDragEnabled}
+            onCheckedChange={setIsDragEnabled}
+          />
+        </div>
         <Button variant="outline" onClick={() => setCreateDialogOpen(true)}>
           <Plus className="mr-2 h-4 w-4" />
           Criar Item
+        </Button>
+        <Button variant="outline" onClick={() => setExportDialogOpen(true)}>
+          <Download className="mr-2 h-4 w-4" />
+          Exportar
         </Button>
         <Button onClick={() => setImportDialogOpen(true)}>
           <FileUp className="mr-2 h-4 w-4" />
@@ -239,7 +370,7 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
       </div>
 
       {/* Media Tabs */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+      <Tabs value={activeTab} onValueChange={(v) => { setActiveTab(v); setCurrentPage(1); }} className="w-full">
         <TabsList className="grid w-full grid-cols-3 mb-6">
           <TabsTrigger value="pictures" className="flex items-center gap-2">
             <Image className="h-4 w-4" />
@@ -257,7 +388,7 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
 
         <TabsContent value="pictures">
           <MediaGrid
-            items={pictures}
+            items={getPaginatedItems(pictures)}
             mediaType="picture"
             viewMode={viewMode}
             selectedItems={selectedItems}
@@ -267,12 +398,22 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
             onDelete={deleteItem}
             emptyMessage="Sem imagens"
             emptyIcon="🖼️"
+            onReorder={handleReorder}
+            isDragEnabled={isDragEnabled}
+          />
+          <PaginationControls
+            currentPage={currentPage}
+            totalPages={Math.ceil(pictures.length / itemsPerPage)}
+            itemsPerPage={itemsPerPage}
+            totalItems={pictures.length}
+            onPageChange={setCurrentPage}
+            onItemsPerPageChange={handleItemsPerPageChange}
           />
         </TabsContent>
 
         <TabsContent value="gifs">
           <MediaGrid
-            items={gifs}
+            items={getPaginatedItems(gifs)}
             mediaType="gif"
             viewMode={viewMode}
             selectedItems={selectedItems}
@@ -282,12 +423,22 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
             onDelete={deleteItem}
             emptyMessage="Sem GIFs"
             emptyIcon="🎞️"
+            onReorder={handleReorder}
+            isDragEnabled={isDragEnabled}
+          />
+          <PaginationControls
+            currentPage={currentPage}
+            totalPages={Math.ceil(gifs.length / itemsPerPage)}
+            itemsPerPage={itemsPerPage}
+            totalItems={gifs.length}
+            onPageChange={setCurrentPage}
+            onItemsPerPageChange={handleItemsPerPageChange}
           />
         </TabsContent>
 
         <TabsContent value="videos">
           <MediaGrid
-            items={videos}
+            items={getPaginatedItems(videos)}
             mediaType="video"
             viewMode={viewMode}
             selectedItems={selectedItems}
@@ -297,6 +448,16 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
             onDelete={deleteItem}
             emptyMessage="Sem vídeos"
             emptyIcon="🎬"
+            onReorder={handleReorder}
+            isDragEnabled={isDragEnabled}
+          />
+          <PaginationControls
+            currentPage={currentPage}
+            totalPages={Math.ceil(videos.length / itemsPerPage)}
+            itemsPerPage={itemsPerPage}
+            totalItems={videos.length}
+            onPageChange={setCurrentPage}
+            onItemsPerPageChange={handleItemsPerPageChange}
           />
         </TabsContent>
       </Tabs>
@@ -306,6 +467,13 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
         onOpenChange={setImportDialogOpen}
         listaId={listaId}
         onSuccess={loadItems}
+      />
+
+      <ExportDialog
+        open={exportDialogOpen}
+        onOpenChange={setExportDialogOpen}
+        listaId={listaId}
+        listaNome={listaNome}
       />
 
       <CreateItemDialog
@@ -327,13 +495,13 @@ export const GalleryTab = ({ listaId }: GalleryTabProps) => {
 
       {fullscreenItem && (
         <FullscreenPreview
-          items={getCurrentItems()}
+          items={currentFilteredItems}
           currentIndex={fullscreenIndex}
           open={!!fullscreenItem}
           onOpenChange={(open) => !open && setFullscreenItem(null)}
           onNavigate={(index) => {
             setFullscreenIndex(index);
-            setFullscreenItem(getCurrentItems()[index]);
+            setFullscreenItem(currentFilteredItems[index]);
           }}
         />
       )}

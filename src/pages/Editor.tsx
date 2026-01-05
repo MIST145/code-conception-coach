@@ -93,11 +93,11 @@ const Editor = () => {
           </TabsList>
 
           <TabsContent value="gallery">
-            <GalleryTab listaId={lista.id} />
+            <GalleryTab listaId={lista.id} listaNome={lista.nome} />
           </TabsContent>
 
           <TabsContent value="code">
-            <CodeTab listaId={lista.id} />
+            <CodeTab listaId={lista.id} listaNome={lista.nome} />
           </TabsContent>
         </Tabs>
       </div>
