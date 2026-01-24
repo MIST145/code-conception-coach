@@ -174,6 +174,48 @@ export const GalleryTab = ({ listaId, listaNome = "lista" }: GalleryTabProps) =>
   const totalPages = Math.ceil(currentFilteredItems.length / itemsPerPage);
   const paginatedItems = getPaginatedItems(currentFilteredItems);
 
+  // Keyboard shortcuts
+  // - ArrowLeft / ArrowRight: previous/next page
+  // - Ctrl/Cmd + A: select all items on current page
+  // - Escape: clear selection
+  useEffect(() => {
+    const isEditableTarget = (target: EventTarget | null) => {
+      if (!target || !(target as HTMLElement).tagName) return false;
+      const el = target as HTMLElement;
+      const tag = el.tagName.toLowerCase();
+      return tag === 'input' || tag === 'textarea' || el.isContentEditable;
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
+
+      if (e.key === 'ArrowLeft') {
+        if (currentPage > 1) setCurrentPage((p) => Math.max(1, p - 1));
+      }
+
+      if (e.key === 'ArrowRight') {
+        if (currentPage < totalPages) setCurrentPage((p) => Math.min(totalPages, p + 1));
+      }
+
+      const isSelectAll = (e.key.toLowerCase() === 'a') && (e.ctrlKey || e.metaKey);
+      if (isSelectAll) {
+        e.preventDefault();
+        setSelectedItems((prev) => {
+          const next = new Set(prev);
+          paginatedItems.forEach((item) => next.add(item.id));
+          return next;
+        });
+      }
+
+      if (e.key === 'Escape') {
+        setSelectedItems(new Set());
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentPage, totalPages, paginatedItems]);
+
   const totalPictures = items.filter(i => i.media_type === 'picture').length;
   const totalGifs = items.filter(i => i.media_type === 'gif').length;
   const totalVideos = items.filter(i => i.media_type === 'video').length;
@@ -374,15 +416,15 @@ export const GalleryTab = ({ listaId, listaNome = "lista" }: GalleryTabProps) =>
           <div className="text-sm text-muted-foreground">Total</div>
         </Card>
         <Card className="card-glass p-4 text-center">
-          <div className="text-2xl font-bold text-blue-400">{totalPictures}</div>
+          <div className="text-2xl font-bold">{totalPictures}</div>
           <div className="text-sm text-muted-foreground">Imagens</div>
         </Card>
         <Card className="card-glass p-4 text-center">
-          <div className="text-2xl font-bold text-purple-400">{totalGifs}</div>
+          <div className="text-2xl font-bold">{totalGifs}</div>
           <div className="text-sm text-muted-foreground">GIFs</div>
         </Card>
         <Card className="card-glass p-4 text-center">
-          <div className="text-2xl font-bold text-green-400">{totalVideos}</div>
+          <div className="text-2xl font-bold">{totalVideos}</div>
           <div className="text-sm text-muted-foreground">Vídeos</div>
         </Card>
       </div>

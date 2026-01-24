@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -10,6 +9,7 @@ import { AlertTriangle, Check, RefreshCw } from "lucide-react";
 interface ConflictItem {
   key: string;
   label: string;
+  mediaType: 'picture' | 'gif' | 'video';
   existingUrl: string;
   newUrl: string;
   resolution: 'keep_existing' | 'use_new' | 'rename_new';
@@ -62,7 +62,7 @@ export const ConflictResolutionDialog = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl max-h-[80vh] flex flex-col">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-amber-500">
+          <DialogTitle className="flex items-center gap-2">
             <AlertTriangle className="h-5 w-5" />
             Conflitos Encontrados ({conflicts.length})
           </DialogTitle>
