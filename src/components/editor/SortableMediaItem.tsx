@@ -5,6 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Trash2, Play, Pencil, Maximize2, GripVertical } from "lucide-react";
 import { useState } from "react";
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from "@/components/ui/hover-card";
 
 interface Item {
   id: string;
@@ -74,23 +79,52 @@ export const SortableMediaItem = ({
             onCheckedChange={() => onToggleSelect(item.id)}
             onClick={(e) => e.stopPropagation()}
           />
-          <div className="w-12 h-12 rounded overflow-hidden flex-shrink-0">
-            {mediaType === 'video' ? (
-              <div className="w-full h-full bg-muted/30 flex items-center justify-center">
-                <Play className="h-5 w-5 text-muted-foreground" />
+          <HoverCard openDelay={200} closeDelay={100}>
+            <HoverCardTrigger asChild>
+              <div className="w-12 h-12 rounded overflow-hidden flex-shrink-0 cursor-pointer">
+                {mediaType === 'video' ? (
+                  <div className="w-full h-full bg-muted/30 flex items-center justify-center">
+                    <Play className="h-5 w-5 text-muted-foreground" />
+                  </div>
+                ) : (
+                  <img
+                    src={item.image}
+                    alt={item.label}
+                    className="w-full h-full object-cover"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src =
+                        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Crect fill='%23333' width='48' height='48'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23666' font-size='20'%3E❌%3C/text%3E%3C/svg%3E";
+                    }}
+                  />
+                )}
               </div>
-            ) : (
-              <img
-                src={item.image}
-                alt={item.label}
-                className="w-full h-full object-cover"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src =
-                    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Crect fill='%23333' width='48' height='48'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23666' font-size='20'%3E❌%3C/text%3E%3C/svg%3E";
-                }}
-              />
-            )}
-          </div>
+            </HoverCardTrigger>
+            <HoverCardContent side="right" className="w-64 p-2">
+              {mediaType === 'video' ? (
+                <video
+                  src={item.image}
+                  className="w-full h-auto rounded"
+                  muted
+                  autoPlay
+                  loop
+                />
+              ) : (
+                <img
+                  src={item.image}
+                  alt={item.label}
+                  className="w-full h-auto rounded object-contain max-h-60"
+                  onError={(e) => {
+                    (e.target as HTMLImageElement).src =
+                      "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Crect fill='%23333' width='200' height='200'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23666' font-size='40'%3E❌%3C/text%3E%3C/svg%3E";
+                  }}
+                />
+              )}
+              <div className="mt-2 text-center">
+                <p className="font-medium text-sm truncate">{item.label}</p>
+                <p className="text-xs text-muted-foreground truncate">{item.key}</p>
+              </div>
+            </HoverCardContent>
+          </HoverCard>
           <div className="flex-1 min-w-0">
             <p className="font-medium truncate">{item.label}</p>
             <p className="text-sm text-muted-foreground truncate">{item.key}</p>

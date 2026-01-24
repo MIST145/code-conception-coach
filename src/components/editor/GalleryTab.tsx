@@ -70,13 +70,31 @@ export const GalleryTab = ({ listaId, listaNome = "lista" }: GalleryTabProps) =>
 
   const loadItems = async () => {
     try {
-      const { data, error } = await supabase
-        .from("items")
-        .select("*")
-        .eq("lista_id", listaId);
+      // Fetch all items without the 1000 row limit using pagination
+      let allItems: Item[] = [];
+      let from = 0;
+      const batchSize = 1000;
+      let hasMore = true;
 
-      if (error) throw error;
-      setItems(data || []);
+      while (hasMore) {
+        const { data, error } = await supabase
+          .from("items")
+          .select("*")
+          .eq("lista_id", listaId)
+          .range(from, from + batchSize - 1);
+
+        if (error) throw error;
+
+        if (data && data.length > 0) {
+          allItems = [...allItems, ...data];
+          from += batchSize;
+          hasMore = data.length === batchSize;
+        } else {
+          hasMore = false;
+        }
+      }
+
+      setItems(allItems);
     } catch (error: any) {
       toast.error("Erro ao carregar items: " + error.message);
     } finally {
