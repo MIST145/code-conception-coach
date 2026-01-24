@@ -19,6 +19,7 @@ interface ImportFileDialogProps {
 interface ConflictItem {
   key: string;
   label: string;
+  mediaType: 'picture' | 'gif' | 'video';
   existingUrl: string;
   newUrl: string;
   resolution: 'keep_existing' | 'use_new' | 'rename_new';
@@ -43,6 +44,30 @@ export const ImportFileDialog = ({
   const [conflictDialogOpen, setConflictDialogOpen] = useState(false);
   const [pendingItems, setPendingItems] = useState<ParsedItem[]>([]);
   const [nonConflictItems, setNonConflictItems] = useState<ParsedItem[]>([]);
+
+  const buildParsedItems = (content: string, filename: string): ParsedItem[] => {
+    const parsed = parseFile(content, filename);
+    return [
+      ...parsed.pictures.map(item => ({
+        key: item.key,
+        label: item.label,
+        url: item.url,
+        mediaType: 'picture'
+      })),
+      ...parsed.gifs.map(item => ({
+        key: item.key,
+        label: item.label,
+        url: item.url,
+        mediaType: 'gif'
+      })),
+      ...parsed.videos.map(item => ({
+        key: item.key,
+        label: item.label,
+        url: item.url,
+        mediaType: 'video'
+      }))
+    ];
+  };
 
   const generateUniqueKey = (baseKey: string, existingKeys: Set<string>): string => {
     let counter = 1;
@@ -70,28 +95,7 @@ export const ImportFileDialog = ({
 
     try {
       const content = await file.text();
-      const parsed = parseFile(content, file.name);
-
-      const allParsedItems: ParsedItem[] = [
-        ...parsed.pictures.map(item => ({
-          key: item.key,
-          label: item.label,
-          url: item.url,
-          mediaType: 'picture'
-        })),
-        ...parsed.gifs.map(item => ({
-          key: item.key,
-          label: item.label,
-          url: item.url,
-          mediaType: 'gif'
-        })),
-        ...parsed.videos.map(item => ({
-          key: item.key,
-          label: item.label,
-          url: item.url,
-          mediaType: 'video'
-        }))
-      ];
+      const allParsedItems = buildParsedItems(content, file.name);
       
       if (allParsedItems.length === 0) {
         toast.error("Nenhum item encontrado no ficheiro");
@@ -119,14 +123,32 @@ export const ImportFileDialog = ({
           existingKeysMap.set(item.key, item.image);
         });
 
+        // Detect duplicates inside the import itself
+        const seenInImport = new Map<string, ParsedItem>();
+
         const conflictItems: ConflictItem[] = [];
         const noConflictItems: ParsedItem[] = [];
 
         allParsedItems.forEach(item => {
+          const prevImported = seenInImport.get(item.key);
+          if (prevImported) {
+            conflictItems.push({
+              key: item.key,
+              label: item.label,
+              mediaType: item.mediaType as any,
+              existingUrl: prevImported.url,
+              newUrl: item.url,
+              resolution: 'keep_existing'
+            });
+            return;
+          }
+          seenInImport.set(item.key, item);
+
           if (existingKeysMap.has(item.key)) {
             conflictItems.push({
               key: item.key,
               label: item.label,
+              mediaType: item.mediaType as any,
               existingUrl: existingKeysMap.get(item.key) || '',
               newUrl: item.url,
               resolution: 'keep_existing'
@@ -160,7 +182,28 @@ export const ImportFileDialog = ({
   const insertItems = async (items: ParsedItem[]) => {
     if (items.length === 0) return;
 
-    const dbItems = items.map(item => ({
+    // Safety net: normalize keys to avoid any unique constraint violation
+    const { data: existingItems } = await supabase
+      .from("items")
+      .select("key")
+      .eq("lista_id", listaId);
+    const existingKeys = new Set((existingItems || []).map(i => i.key));
+
+    const normalized: ParsedItem[] = items.map((item) => {
+      if (!existingKeys.has(item.key)) {
+        existingKeys.add(item.key);
+        return item;
+      }
+      const uniqueKey = generateUniqueKey(item.key, existingKeys);
+      existingKeys.add(uniqueKey);
+      return {
+        ...item,
+        key: uniqueKey,
+        label: `${item.label} (cópia)`
+      };
+    });
+
+    const dbItems = normalized.map(item => ({
       lista_id: listaId,
       key: item.key,
       label: item.label,
@@ -171,9 +214,9 @@ export const ImportFileDialog = ({
     const { error } = await supabase.from("items").insert(dbItems);
     if (error) throw error;
 
-    const pictures = items.filter(i => i.mediaType === 'picture').length;
-    const gifs = items.filter(i => i.mediaType === 'gif').length;
-    const videos = items.filter(i => i.mediaType === 'video').length;
+    const pictures = normalized.filter(i => i.mediaType === 'picture').length;
+    const gifs = normalized.filter(i => i.mediaType === 'gif').length;
+    const videos = normalized.filter(i => i.mediaType === 'video').length;
 
     toast.success(
       `Importado: ${pictures} imagens, ${gifs} gifs, ${videos} vídeos`
@@ -197,7 +240,9 @@ export const ImportFileDialog = ({
       const itemsToUpdate: { key: string; url: string }[] = [];
 
       for (const conflict of resolvedConflicts) {
-        const originalItem = pendingItems.find(p => p.key === conflict.key);
+        const originalItem = pendingItems.find(
+          p => p.key === conflict.key && p.url === conflict.newUrl && p.mediaType === conflict.mediaType
+        );
         if (!originalItem) continue;
 
         switch (conflict.resolution) {
