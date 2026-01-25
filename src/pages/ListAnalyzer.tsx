@@ -7,20 +7,43 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { toast } from "sonner";
 import { 
   ArrowLeft, 
   FileUp, 
   Search, 
   Download, 
-  Trash2, 
   RefreshCw, 
   CheckCircle2,
   AlertTriangle,
   FileCode,
   FileJson,
   FileText,
-  X
+  X,
+  Plus,
+  Image,
+  Film,
+  Play,
+  Filter,
+  Eye
 } from "lucide-react";
 import { parseFile, generateLuaExport, generateJsonExport } from "@/lib/fileParser";
 
@@ -34,14 +57,16 @@ interface AnalyzedItem {
   label: string;
   url: string;
   mediaType: 'picture' | 'gif' | 'video';
-  source: string; // "Lista: X" or "Ficheiro: Y"
+  source: string;
 }
 
 interface DuplicateGroup {
   key: string;
   items: AnalyzedItem[];
-  selectedIndex: number; // which item to keep
+  selectedIndex: number;
 }
+
+type MediaTypeFilter = 'all' | 'picture' | 'gif' | 'video';
 
 const ListAnalyzer = () => {
   const { user, loading: authLoading } = useAuth();
@@ -61,6 +86,20 @@ const ListAnalyzer = () => {
   const [allItems, setAllItems] = useState<AnalyzedItem[]>([]);
   const [duplicates, setDuplicates] = useState<DuplicateGroup[]>([]);
   const [uniqueItems, setUniqueItems] = useState<AnalyzedItem[]>([]);
+
+  // Filters
+  const [mediaTypeFilter, setMediaTypeFilter] = useState<MediaTypeFilter>('all');
+
+  // Preview dialog
+  const [previewGroup, setPreviewGroup] = useState<DuplicateGroup | null>(null);
+  const [previewGroupIndex, setPreviewGroupIndex] = useState<number>(-1);
+
+  // Create list dialog
+  const [showCreateListDialog, setShowCreateListDialog] = useState(false);
+  const [newListName, setNewListName] = useState("");
+  const [newListDesc, setNewListDesc] = useState("");
+  const [creatingList, setCreatingList] = useState(false);
+  const [createListRenameMode, setCreateListRenameMode] = useState(false);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -230,7 +269,7 @@ const ListAnalyzer = () => {
           dupeGroups.push({
             key,
             items: groupItems,
-            selectedIndex: 0 // default to first item
+            selectedIndex: 0
           });
         } else {
           uniqueList.push(groupItems[0]);
@@ -253,6 +292,10 @@ const ListAnalyzer = () => {
     setDuplicates(prev => prev.map((group, i) => 
       i === groupIndex ? { ...group, selectedIndex: itemIndex } : group
     ));
+    // Update preview if open
+    if (previewGroupIndex === groupIndex) {
+      setPreviewGroup(prev => prev ? { ...prev, selectedIndex: itemIndex } : null);
+    }
   };
 
   const applyKeepFirst = () => {
@@ -261,7 +304,6 @@ const ListAnalyzer = () => {
   };
 
   const applyRenameAll = () => {
-    // This will be handled in export - add all items with renamed keys
     toast.success("Os duplicados serão renomeados automaticamente no export");
   };
 
@@ -271,7 +313,6 @@ const ListAnalyzer = () => {
 
     duplicates.forEach(group => {
       if (renameMode) {
-        // Add all items, renaming duplicates
         group.items.forEach((item, idx) => {
           if (idx === 0) {
             result.push(item);
@@ -288,7 +329,6 @@ const ListAnalyzer = () => {
           }
         });
       } else {
-        // Keep only selected
         result.push(group.items[group.selectedIndex]);
       }
     });
@@ -340,6 +380,111 @@ const ListAnalyzer = () => {
     URL.revokeObjectURL(url);
   };
 
+  // Filter duplicates by media type
+  const filteredDuplicates = duplicates.filter(group => {
+    if (mediaTypeFilter === 'all') return true;
+    return group.items.some(item => item.mediaType === mediaTypeFilter);
+  });
+
+  // Filter unique items by media type
+  const filteredUniqueItems = uniqueItems.filter(item => {
+    if (mediaTypeFilter === 'all') return true;
+    return item.mediaType === mediaTypeFilter;
+  });
+
+  // Count by media type
+  const getMediaTypeCounts = () => {
+    const counts = { picture: 0, gif: 0, video: 0 };
+    allItems.forEach(item => {
+      counts[item.mediaType]++;
+    });
+    return counts;
+  };
+
+  const generateSlug = (text: string) => {
+    return text
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+  };
+
+  const handleCreateList = async () => {
+    if (!newListName.trim()) {
+      toast.error("Nome é obrigatório");
+      return;
+    }
+
+    setCreatingList(true);
+
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error("Usuário não autenticado");
+
+      const slug = generateSlug(newListName);
+
+      // Create the list
+      const { data: newList, error: listError } = await supabase
+        .from("listas")
+        .insert({
+          user_id: user.id,
+          nome: newListName.trim(),
+          descricao: newListDesc.trim() || null,
+          slug,
+        })
+        .select("id")
+        .single();
+
+      if (listError) throw listError;
+
+      // Get final items
+      const finalItems = getFinalItems(createListRenameMode);
+
+      // Insert items in batches
+      const batchSize = 500;
+      for (let i = 0; i < finalItems.length; i += batchSize) {
+        const batch = finalItems.slice(i, i + batchSize).map(item => ({
+          lista_id: newList.id,
+          key: item.key,
+          label: item.label,
+          image: item.url,
+          media_type: item.mediaType
+        }));
+
+        const { error: insertError } = await supabase.from("items").insert(batch);
+        if (insertError) throw insertError;
+      }
+
+      toast.success(`Lista "${newListName}" criada com ${finalItems.length} items!`);
+      setShowCreateListDialog(false);
+      setNewListName("");
+      setNewListDesc("");
+      loadListas();
+    } catch (error: any) {
+      if (error.code === "23505") {
+        toast.error("Já existe uma lista com este nome");
+      } else {
+        toast.error("Erro ao criar lista: " + error.message);
+      }
+    } finally {
+      setCreatingList(false);
+    }
+  };
+
+  const openPreview = (group: DuplicateGroup, groupIndex: number) => {
+    setPreviewGroup(group);
+    setPreviewGroupIndex(groupIndex);
+  };
+
+  const getMediaIcon = (type: string) => {
+    switch (type) {
+      case 'gif': return <Film className="h-3 w-3" />;
+      case 'video': return <Play className="h-3 w-3" />;
+      default: return <Image className="h-3 w-3" />;
+    }
+  };
+
   if (authLoading || loadingListas) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -350,6 +495,8 @@ const ListAnalyzer = () => {
       </div>
     );
   }
+
+  const mediaCounts = analyzed ? getMediaTypeCounts() : { picture: 0, gif: 0, video: 0 };
 
   return (
     <div className="min-h-screen p-6">
@@ -476,20 +623,55 @@ const ListAnalyzer = () => {
         {analyzed && (
           <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
             {/* Stats */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <Card className="p-4 border-l-4 border-l-primary">
-                <p className="text-xs text-muted-foreground uppercase font-semibold mb-1">Total de Items</p>
-                <p className="text-3xl font-bold">{allItems.length}</p>
+                <p className="text-xs text-muted-foreground uppercase font-semibold mb-1">Total</p>
+                <p className="text-2xl font-bold">{allItems.length}</p>
               </Card>
               <Card className="p-4 border-l-4 border-l-destructive">
                 <p className="text-xs text-muted-foreground uppercase font-semibold mb-1">Duplicados</p>
-                <p className="text-3xl font-bold text-destructive">{duplicates.length}</p>
+                <p className="text-2xl font-bold text-destructive">{duplicates.length}</p>
               </Card>
               <Card className="p-4 border-l-4 border-l-green-500">
                 <p className="text-xs text-muted-foreground uppercase font-semibold mb-1">Únicos</p>
-                <p className="text-3xl font-bold text-green-500">{uniqueItems.length}</p>
+                <p className="text-2xl font-bold text-green-500">{uniqueItems.length}</p>
+              </Card>
+              <Card className="p-4 border-l-4 border-l-accent">
+                <p className="text-xs text-muted-foreground uppercase font-semibold mb-1">Por Tipo</p>
+                <div className="flex gap-2 text-xs mt-1">
+                  <span className="flex items-center gap-1"><Image className="h-3 w-3" />{mediaCounts.picture}</span>
+                  <span className="flex items-center gap-1"><Film className="h-3 w-3" />{mediaCounts.gif}</span>
+                  <span className="flex items-center gap-1"><Play className="h-3 w-3" />{mediaCounts.video}</span>
+                </div>
               </Card>
             </div>
+
+            {/* Media Type Filter */}
+            <Card className="p-4">
+              <div className="flex items-center justify-between flex-wrap gap-4">
+                <div className="flex items-center gap-2">
+                  <Filter className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-sm font-medium">Filtrar por tipo:</span>
+                </div>
+                <Select value={mediaTypeFilter} onValueChange={(v) => setMediaTypeFilter(v as MediaTypeFilter)}>
+                  <SelectTrigger className="w-48">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todos os tipos</SelectItem>
+                    <SelectItem value="picture">
+                      <span className="flex items-center gap-2"><Image className="h-4 w-4" /> Imagens ({mediaCounts.picture})</span>
+                    </SelectItem>
+                    <SelectItem value="gif">
+                      <span className="flex items-center gap-2"><Film className="h-4 w-4" /> GIFs ({mediaCounts.gif})</span>
+                    </SelectItem>
+                    <SelectItem value="video">
+                      <span className="flex items-center gap-2"><Play className="h-4 w-4" /> Vídeos ({mediaCounts.video})</span>
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </Card>
 
             {/* Actions */}
             {duplicates.length > 0 && (
@@ -512,72 +694,86 @@ const ListAnalyzer = () => {
             )}
 
             {/* Duplicates List */}
-            {duplicates.length > 0 && (
+            {filteredDuplicates.length > 0 && (
               <Card className="p-4">
                 <h3 className="text-sm font-semibold mb-3">
-                  Items Duplicados ({duplicates.length})
+                  Items Duplicados ({filteredDuplicates.length})
                 </h3>
-                <ScrollArea className="h-64">
+                <ScrollArea className="h-80">
                   <div className="space-y-4">
-                    {duplicates.map((group, groupIdx) => (
-                      <div key={group.key} className="border rounded p-3 bg-destructive/5">
-                        <div className="flex items-center gap-2 mb-2">
-                          <Badge variant="destructive">{group.items.length}x</Badge>
-                          <span className="font-mono text-sm">{group.key}</span>
-                        </div>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                          {group.items.map((item, itemIdx) => (
-                            <div 
-                              key={itemIdx}
-                              className={`flex items-center gap-2 p-2 rounded cursor-pointer transition-colors ${
-                                group.selectedIndex === itemIdx 
-                                  ? 'bg-primary/20 ring-1 ring-primary' 
-                                  : 'bg-background hover:bg-accent/20'
-                              }`}
-                              onClick={() => selectDuplicateVersion(groupIdx, itemIdx)}
-                            >
-                              <img 
-                                src={item.url} 
-                                alt={item.label}
-                                className="w-10 h-10 object-cover rounded"
-                                onError={(e) => {
-                                  (e.target as HTMLImageElement).src = '/placeholder.svg';
-                                }}
-                              />
-                              <div className="flex-1 min-w-0">
-                                <p className="text-xs truncate">{item.label}</p>
-                                <p className="text-xs text-muted-foreground truncate">{item.source}</p>
-                              </div>
-                              {group.selectedIndex === itemIdx && (
-                                <CheckCircle2 className="h-4 w-4 text-primary flex-shrink-0" />
-                              )}
+                    {filteredDuplicates.map((group, groupIdx) => {
+                      const actualGroupIdx = duplicates.indexOf(group);
+                      return (
+                        <div key={group.key} className="border rounded p-3 bg-destructive/5">
+                          <div className="flex items-center justify-between gap-2 mb-2">
+                            <div className="flex items-center gap-2">
+                              <Badge variant="destructive">{group.items.length}x</Badge>
+                              <span className="font-mono text-sm truncate">{group.key}</span>
+                              {getMediaIcon(group.items[0]?.mediaType)}
                             </div>
-                          ))}
+                            <Button 
+                              variant="ghost" 
+                              size="sm" 
+                              onClick={() => openPreview(group, actualGroupIdx)}
+                            >
+                              <Eye className="h-4 w-4 mr-1" />
+                              Comparar
+                            </Button>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                            {group.items.map((item, itemIdx) => (
+                              <div 
+                                key={itemIdx}
+                                className={`flex items-center gap-2 p-2 rounded cursor-pointer transition-colors ${
+                                  group.selectedIndex === itemIdx 
+                                    ? 'bg-primary/20 ring-1 ring-primary' 
+                                    : 'bg-background hover:bg-accent/20'
+                                }`}
+                                onClick={() => selectDuplicateVersion(actualGroupIdx, itemIdx)}
+                              >
+                                <img 
+                                  src={item.url} 
+                                  alt={item.label}
+                                  className="w-10 h-10 object-cover rounded flex-shrink-0"
+                                  onError={(e) => {
+                                    (e.target as HTMLImageElement).src = '/placeholder.svg';
+                                  }}
+                                />
+                                <div className="flex-1 min-w-0">
+                                  <p className="text-xs truncate">{item.label}</p>
+                                  <p className="text-xs text-muted-foreground truncate">{item.source}</p>
+                                </div>
+                                {group.selectedIndex === itemIdx && (
+                                  <CheckCircle2 className="h-4 w-4 text-primary flex-shrink-0" />
+                                )}
+                              </div>
+                            ))}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </ScrollArea>
               </Card>
             )}
 
-            {/* Export */}
+            {/* Export & Create List */}
             <Card className="p-4">
               <h3 className="text-sm font-semibold mb-3 flex items-center gap-2">
                 <Download className="h-4 w-4" />
-                Exportar Resultado Final
+                Exportar ou Criar Lista
               </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 <div className="space-y-2">
                   <p className="text-xs text-muted-foreground mb-2">Manter apenas selecionados:</p>
                   <div className="flex gap-2">
                     <Button variant="outline" size="sm" onClick={() => downloadLua(false)}>
                       <FileCode className="mr-2 h-4 w-4" />
-                      Exportar .lua
+                      .lua
                     </Button>
                     <Button variant="outline" size="sm" onClick={() => downloadJson(false)}>
                       <FileJson className="mr-2 h-4 w-4" />
-                      Exportar .json
+                      .json
                     </Button>
                   </div>
                 </div>
@@ -586,19 +782,178 @@ const ListAnalyzer = () => {
                   <div className="flex gap-2">
                     <Button variant="outline" size="sm" onClick={() => downloadLua(true)}>
                       <FileCode className="mr-2 h-4 w-4" />
-                      Exportar .lua
+                      .lua
                     </Button>
                     <Button variant="outline" size="sm" onClick={() => downloadJson(true)}>
                       <FileJson className="mr-2 h-4 w-4" />
-                      Exportar .json
+                      .json
                     </Button>
                   </div>
+                </div>
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground mb-2">Criar nova lista diretamente:</p>
+                  <Button 
+                    variant="default" 
+                    size="sm" 
+                    onClick={() => setShowCreateListDialog(true)}
+                  >
+                    <Plus className="mr-2 h-4 w-4" />
+                    Criar Lista
+                  </Button>
                 </div>
               </div>
             </Card>
           </div>
         )}
       </div>
+
+      {/* Preview Dialog - Side by Side Comparison */}
+      <Dialog open={!!previewGroup} onOpenChange={(open) => !open && setPreviewGroup(null)}>
+        <DialogContent className="max-w-4xl max-h-[90vh]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Eye className="h-5 w-5" />
+              Comparar Duplicados: {previewGroup?.key}
+            </DialogTitle>
+            <DialogDescription>
+              Clique na imagem que deseja manter como principal
+            </DialogDescription>
+          </DialogHeader>
+          
+          <ScrollArea className="max-h-[60vh]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-2">
+              {previewGroup?.items.map((item, idx) => (
+                <div
+                  key={idx}
+                  className={`relative border-2 rounded-lg p-3 cursor-pointer transition-all ${
+                    previewGroup.selectedIndex === idx
+                      ? 'border-primary bg-primary/10 ring-2 ring-primary/50'
+                      : 'border-border hover:border-primary/50'
+                  }`}
+                  onClick={() => selectDuplicateVersion(previewGroupIndex, idx)}
+                >
+                  {previewGroup.selectedIndex === idx && (
+                    <div className="absolute top-2 right-2 bg-primary text-primary-foreground rounded-full p-1">
+                      <CheckCircle2 className="h-4 w-4" />
+                    </div>
+                  )}
+                  
+                  <div className="aspect-video bg-muted rounded overflow-hidden mb-3">
+                    {item.mediaType === 'video' ? (
+                      <video
+                        src={item.url}
+                        className="w-full h-full object-contain"
+                        controls
+                        muted
+                      />
+                    ) : (
+                      <img
+                        src={item.url}
+                        alt={item.label}
+                        className="w-full h-full object-contain"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).src = '/placeholder.svg';
+                        }}
+                      />
+                    )}
+                  </div>
+                  
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      {getMediaIcon(item.mediaType)}
+                      <span className="text-sm font-medium truncate">{item.label}</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">{item.source}</p>
+                    <p className="text-xs text-muted-foreground truncate break-all">{item.url}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </ScrollArea>
+          
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPreviewGroup(null)}>
+              Fechar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Create List Dialog */}
+      <Dialog open={showCreateListDialog} onOpenChange={setShowCreateListDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Criar Nova Lista</DialogTitle>
+            <DialogDescription>
+              Crie uma lista com os {getFinalItems(createListRenameMode).length} items do resultado
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="listName">Nome da Lista *</Label>
+              <Input
+                id="listName"
+                placeholder="Ex: Lista Combinada"
+                value={newListName}
+                onChange={(e) => setNewListName(e.target.value)}
+                disabled={creatingList}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="listDesc">Descrição (opcional)</Label>
+              <Textarea
+                id="listDesc"
+                placeholder="Descreva o propósito desta lista..."
+                value={newListDesc}
+                onChange={(e) => setNewListDesc(e.target.value)}
+                disabled={creatingList}
+                rows={2}
+              />
+            </div>
+
+            <div className="flex items-center gap-3 p-3 rounded bg-accent/20">
+              <Checkbox 
+                id="renameMode"
+                checked={createListRenameMode}
+                onCheckedChange={(checked) => setCreateListRenameMode(!!checked)}
+                disabled={creatingList}
+              />
+              <Label htmlFor="renameMode" className="cursor-pointer text-sm">
+                Renomear e manter todos os duplicados (em vez de manter apenas selecionados)
+              </Label>
+            </div>
+
+            <div className="text-xs text-muted-foreground p-2 bg-muted rounded">
+              Total de items: {getFinalItems(createListRenameMode).length}
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setShowCreateListDialog(false)}
+              disabled={creatingList}
+            >
+              Cancelar
+            </Button>
+            <Button onClick={handleCreateList} disabled={creatingList || !newListName.trim()}>
+              {creatingList ? (
+                <>
+                  <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                  A criar...
+                </>
+              ) : (
+                <>
+                  <Plus className="mr-2 h-4 w-4" />
+                  Criar Lista
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
