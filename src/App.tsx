@@ -7,6 +7,7 @@ import { AuthProvider } from "@/hooks/useAuth";
 import Dashboard from "./pages/Dashboard";
 import Auth from "./pages/Auth";
 import Editor from "./pages/Editor";
+import ListAnalyzer from "./pages/ListAnalyzer";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -22,6 +23,7 @@ const App = () => (
             <Route path="/" element={<Dashboard />} />
             <Route path="/auth" element={<Auth />} />
             <Route path="/editor/:listaId" element={<Editor />} />
+            <Route path="/analyzer" element={<ListAnalyzer />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </AuthProvider>

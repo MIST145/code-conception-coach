@@ -5,7 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Plus, LogOut, FileUp, Trash2 } from "lucide-react";
+import { Plus, LogOut, FileUp, Trash2, Search } from "lucide-react";
 import { toast } from "sonner";
 import { CreateListDialog } from "@/components/CreateListDialog";
 import { ImportFileDialog } from "@/components/ImportFileDialog";
@@ -150,6 +150,10 @@ const Dashboard = () => {
           <Button onClick={() => setCreateDialogOpen(true)} className="glow-primary">
             <Plus className="mr-2 h-4 w-4" />
             Nova Lista
+          </Button>
+          <Button variant="outline" onClick={() => navigate("/analyzer")}>
+            <Search className="mr-2 h-4 w-4" />
+            Analisador de Listas
           </Button>
         </div>
 
