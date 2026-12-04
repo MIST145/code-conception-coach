@@ -46,6 +46,7 @@ import {
   Eye
 } from "lucide-react";
 import { parseFile, generateLuaExport, generateJsonExport } from "@/lib/fileParser";
+import { resolveAnalyzerItems, type OutputMode } from "@/lib/analyzerOutput";
 
 interface Lista {
   id: string;
@@ -99,7 +100,7 @@ const ListAnalyzer = () => {
   const [newListName, setNewListName] = useState("");
   const [newListDesc, setNewListDesc] = useState("");
   const [creatingList, setCreatingList] = useState(false);
-  const [createListRenameMode, setCreateListRenameMode] = useState(false);
+  const [createListMode, setCreateListMode] = useState<OutputMode>('keep_selected');
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -307,37 +308,11 @@ const ListAnalyzer = () => {
     toast.success("Os duplicados serão renomeados automaticamente no export");
   };
 
-  const getFinalItems = (renameMode: boolean): AnalyzedItem[] => {
-    const result: AnalyzedItem[] = [...uniqueItems];
-    const usedKeys = new Set(uniqueItems.map(i => i.key));
+  const getFinalItems = (mode: OutputMode): AnalyzedItem[] =>
+    resolveAnalyzerItems(uniqueItems, duplicates, mode);
 
-    duplicates.forEach(group => {
-      if (renameMode) {
-        group.items.forEach((item, idx) => {
-          if (idx === 0) {
-            result.push(item);
-            usedKeys.add(item.key);
-          } else {
-            let newKey = `${item.key}_${idx}`;
-            let counter = idx;
-            while (usedKeys.has(newKey)) {
-              counter++;
-              newKey = `${item.key}_${counter}`;
-            }
-            result.push({ ...item, key: newKey, label: `${item.label} (${counter})` });
-            usedKeys.add(newKey);
-          }
-        });
-      } else {
-        result.push(group.items[group.selectedIndex]);
-      }
-    });
-
-    return result;
-  };
-
-  const downloadLua = (renameMode: boolean) => {
-    const items = getFinalItems(renameMode);
+  const downloadLua = (mode: OutputMode) => {
+    const items = getFinalItems(mode);
     const pictures = items.filter(i => i.mediaType === 'picture').map(i => ({
       key: i.key, label: i.label, url: i.url, mediaType: i.mediaType
     }));
@@ -353,8 +328,8 @@ const ListAnalyzer = () => {
     toast.success(`Exportado: ${items.length} items`);
   };
 
-  const downloadJson = (renameMode: boolean) => {
-    const items = getFinalItems(renameMode);
+  const downloadJson = (mode: OutputMode) => {
+    const items = getFinalItems(mode);
     const pictures = items.filter(i => i.mediaType === 'picture').map(i => ({
       key: i.key, label: i.label, url: i.url, mediaType: i.mediaType
     }));
@@ -439,7 +414,7 @@ const ListAnalyzer = () => {
       if (listError) throw listError;
 
       // Get final items
-      const finalItems = getFinalItems(createListRenameMode);
+      const finalItems = getFinalItems(createListMode);
 
       // Insert items in batches
       const batchSize = 500;
@@ -763,15 +738,15 @@ const ListAnalyzer = () => {
                 <Download className="h-4 w-4" />
                 Exportar ou Criar Lista
               </h3>
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                 <div className="space-y-2">
                   <p className="text-xs text-muted-foreground mb-2">Manter apenas selecionados:</p>
                   <div className="flex gap-2">
-                    <Button variant="outline" size="sm" onClick={() => downloadLua(false)}>
+                    <Button variant="outline" size="sm" onClick={() => downloadLua('keep_selected')}>
                       <FileCode className="mr-2 h-4 w-4" />
                       .lua
                     </Button>
-                    <Button variant="outline" size="sm" onClick={() => downloadJson(false)}>
+                    <Button variant="outline" size="sm" onClick={() => downloadJson('keep_selected')}>
                       <FileJson className="mr-2 h-4 w-4" />
                       .json
                     </Button>
@@ -780,11 +755,24 @@ const ListAnalyzer = () => {
                 <div className="space-y-2">
                   <p className="text-xs text-muted-foreground mb-2">Renomear e manter todos:</p>
                   <div className="flex gap-2">
-                    <Button variant="outline" size="sm" onClick={() => downloadLua(true)}>
+                    <Button variant="outline" size="sm" onClick={() => downloadLua('rename_all')}>
                       <FileCode className="mr-2 h-4 w-4" />
                       .lua
                     </Button>
-                    <Button variant="outline" size="sm" onClick={() => downloadJson(true)}>
+                    <Button variant="outline" size="sm" onClick={() => downloadJson('rename_all')}>
+                      <FileJson className="mr-2 h-4 w-4" />
+                      .json
+                    </Button>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground mb-2">Somente Únicos: ({uniqueItems.length} items)</p>
+                  <div className="flex gap-2">
+                    <Button variant="outline" size="sm" onClick={() => downloadLua('only_unique')}>
+                      <FileCode className="mr-2 h-4 w-4" />
+                      .lua
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => downloadJson('only_unique')}>
                       <FileJson className="mr-2 h-4 w-4" />
                       .json
                     </Button>
@@ -885,7 +873,7 @@ const ListAnalyzer = () => {
           <DialogHeader>
             <DialogTitle>Criar Nova Lista</DialogTitle>
             <DialogDescription>
-              Crie uma lista com os {getFinalItems(createListRenameMode).length} items do resultado
+              Crie uma lista com os {getFinalItems(createListMode).length} items do resultado
             </DialogDescription>
           </DialogHeader>
 
@@ -913,20 +901,22 @@ const ListAnalyzer = () => {
               />
             </div>
 
-            <div className="flex items-center gap-3 p-3 rounded bg-accent/20">
-              <Checkbox 
-                id="renameMode"
-                checked={createListRenameMode}
-                onCheckedChange={(checked) => setCreateListRenameMode(!!checked)}
-                disabled={creatingList}
-              />
-              <Label htmlFor="renameMode" className="cursor-pointer text-sm">
-                Renomear e manter todos os duplicados (em vez de manter apenas selecionados)
-              </Label>
+            <div className="space-y-2">
+              <Label htmlFor="outputMode">Items a incluir</Label>
+              <Select value={createListMode} onValueChange={(value) => setCreateListMode(value as OutputMode)} disabled={creatingList}>
+                <SelectTrigger id="outputMode">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="keep_selected">Manter apenas selecionados</SelectItem>
+                  <SelectItem value="rename_all">Renomear e manter todos</SelectItem>
+                  <SelectItem value="only_unique">Somente Únicos</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="text-xs text-muted-foreground p-2 bg-muted rounded">
-              Total de items: {getFinalItems(createListRenameMode).length}
+              Total de items: {getFinalItems(createListMode).length}
             </div>
           </div>
 

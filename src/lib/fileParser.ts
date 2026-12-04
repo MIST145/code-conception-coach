@@ -21,10 +21,20 @@ function detectMediaType(url: string): 'picture' | 'gif' | 'video' {
   return 'picture';
 }
 
-// Parse JSON format: { pictures: [{name, url}], gifs: [...], videos: [...] }
+// JSON arrays without categories are always pictures, regardless of URL extension.
 function parseJSON(content: string): ParsedData {
   const data = JSON.parse(content);
   const result: ParsedData = { pictures: [], gifs: [], videos: [] };
+
+  if (Array.isArray(data)) {
+    result.pictures = data.map(item => ({
+      key: item.name || item.key || item.label || '',
+      label: item.label || item.name || item.key || '',
+      url: item.url || item.image || item.link || '',
+      mediaType: 'picture' as const,
+    }));
+    return result;
+  }
 
   if (data.pictures && Array.isArray(data.pictures)) {
     result.pictures = data.pictures.map((item: any) => ({
