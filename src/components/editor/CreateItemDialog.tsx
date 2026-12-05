@@ -118,11 +118,11 @@ export const CreateItemDialog = ({
               </SelectContent>
             </Select>
           </div>
-          <DialogFooter>
             <div className="w-full space-y-2 mb-2">
               <Label htmlFor="create-category">Categoria</Label>
               <CategorySelect id="create-category" categories={categories} value={category} onChange={setCategory} disabled={loading} />
             </div>
+          <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancelar
             </Button>

@@ -47,6 +47,7 @@ import {
 } from "lucide-react";
 import { parseFile, generateLuaExport, generateJsonExport } from "@/lib/fileParser";
 import { resolveAnalyzerItems, type OutputMode } from "@/lib/analyzerOutput";
+import { fetchAllListItems } from '@/lib/listItems';
 
 interface Lista {
   id: string;
@@ -177,29 +178,7 @@ const ListAnalyzer = () => {
         const lista = listas.find(l => l.id === listaId);
         const listName = lista?.nome || "Lista";
 
-        // Fetch all items in batches
-        let allListItems: any[] = [];
-        let from = 0;
-        const batchSize = 1000;
-        let hasMore = true;
-
-        while (hasMore) {
-          const { data, error } = await supabase
-            .from("items")
-            .select("key, label, image, media_type")
-            .eq("lista_id", listaId)
-            .range(from, from + batchSize - 1);
-
-          if (error) throw error;
-
-          if (data && data.length > 0) {
-            allListItems = [...allListItems, ...data];
-            from += batchSize;
-            hasMore = data.length === batchSize;
-          } else {
-            hasMore = false;
-          }
-        }
+        const allListItems = await fetchAllListItems(listaId);
 
         allListItems.forEach(item => {
           items.push({
