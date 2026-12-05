@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { FileUp, FileJson, FileText, FileCode } from "lucide-react";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { parseFile } from "@/lib/fileParser";
+import { fetchAllListItems } from '@/lib/listItems';
 import { ConflictResolutionDialog } from "@/components/editor/ConflictResolutionDialog";
 
 interface ImportFileDialogProps {
@@ -111,12 +112,7 @@ export const ImportFileDialog = ({
         onSuccess();
       } else {
         // Merge mode: check for conflicts
-        const { data: existingItems, error } = await supabase
-          .from("items")
-          .select("key, image")
-          .eq("lista_id", listaId);
-
-        if (error) throw error;
+        const existingItems = await fetchAllListItems(listaId);
 
         const existingKeysMap = new Map<string, string>();
         (existingItems || []).forEach(item => {
@@ -183,10 +179,7 @@ export const ImportFileDialog = ({
     if (items.length === 0) return;
 
     // Safety net: normalize keys to avoid any unique constraint violation
-    const { data: existingItems } = await supabase
-      .from("items")
-      .select("key")
-      .eq("lista_id", listaId);
+    const existingItems = await fetchAllListItems(listaId);
     const existingKeys = new Set((existingItems || []).map(i => i.key));
 
     const normalized: ParsedItem[] = items.map((item) => {
@@ -229,10 +222,7 @@ export const ImportFileDialog = ({
 
     try {
       // Get existing keys for generating unique names
-      const { data: existingItems } = await supabase
-        .from("items")
-        .select("key")
-        .eq("lista_id", listaId);
+      const existingItems = await fetchAllListItems(listaId);
 
       const existingKeys = new Set((existingItems || []).map(i => i.key));
 

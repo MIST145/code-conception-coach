@@ -6,6 +6,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { CategorySelect, type Category } from './CategorySelect';
+import type { CategoryScope } from '@/lib/listData';
 
 interface Item {
   id: string;
@@ -13,6 +15,7 @@ interface Item {
   label: string;
   image: string;
   media_type: string;
+  category?: string | null;
 }
 
 interface ItemDetailDialogProps {
@@ -20,14 +23,16 @@ interface ItemDetailDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  categories: Category[];
 }
 
-export const ItemDetailDialog = ({ item, open, onOpenChange, onSuccess }: ItemDetailDialogProps) => {
+export const ItemDetailDialog = ({ item, open, onOpenChange, onSuccess, categories }: ItemDetailDialogProps) => {
   const [key, setKey] = useState(item.key);
   const [label, setLabel] = useState(item.label);
   const [image, setImage] = useState(item.image);
   const [mediaType, setMediaType] = useState(item.media_type);
   const [loading, setLoading] = useState(false);
+  const [category, setCategory] = useState<CategoryScope>(item.category ? `category:${item.category}` : 'none');
 
   const handleSave = async () => {
     setLoading(true);
@@ -39,6 +44,7 @@ export const ItemDetailDialog = ({ item, open, onOpenChange, onSuccess }: ItemDe
           label: label.trim(),
           image: image.trim(),
           media_type: mediaType,
+          category: category === 'none' ? null : category.slice('category:'.length),
         })
         .eq("id", item.id);
 
@@ -123,6 +129,10 @@ export const ItemDetailDialog = ({ item, open, onOpenChange, onSuccess }: ItemDe
           </div>
         </div>
 
+        <div className="space-y-2">
+          <Label htmlFor="edit-category">Categoria</Label>
+          <CategorySelect id="edit-category" categories={categories} value={category} onChange={setCategory} disabled={loading} />
+        </div>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Cancelar

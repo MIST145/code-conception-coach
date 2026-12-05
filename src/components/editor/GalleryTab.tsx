@@ -16,6 +16,11 @@ import { ImportFileDialog } from "@/components/ImportFileDialog";
 import { ExportDialog } from "./ExportDialog";
 import { PaginationControls } from "./PaginationControls";
 import { AdvancedFilters, SortField, SortOrder } from "./AdvancedFilters";
+import { fetchAllListItems, fetchListCategories } from '@/lib/listItems';
+import { filterByCategory, type CategoryScope } from '@/lib/listData';
+import { CategorySelect, type Category } from './CategorySelect';
+import { CategoryManager } from './CategoryManager';
+import { Tags } from 'lucide-react';
 
 interface Item {
   id: string;
@@ -25,6 +30,7 @@ interface Item {
   media_type: string;
   created_at: string;
   sort_order?: number;
+  category?: string | null;
 }
 
 interface GalleryTabProps {
@@ -58,6 +64,11 @@ export const GalleryTab = ({ listaId, listaNome = "lista" }: GalleryTabProps) =>
   
   // Drag and drop state
   const [isDragEnabled, setIsDragEnabled] = useState(false);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [categoryScope, setCategoryScope] = useState<CategoryScope>('all');
+  const [managerOpen, setManagerOpen] = useState(false);
+  const [bulkCategory, setBulkCategory] = useState<CategoryScope>('none');
+  const [assigning, setAssigning] = useState(false);
 
   useEffect(() => {
     loadItems();
@@ -66,35 +77,14 @@ export const GalleryTab = ({ listaId, listaNome = "lista" }: GalleryTabProps) =>
   // Reset to page 1 when filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, activeTab, sortField, sortOrder, dateFrom, dateTo]);
+  }, [searchQuery, activeTab, sortField, sortOrder, dateFrom, dateTo, categoryScope]);
 
   const loadItems = async () => {
     try {
-      // Fetch all items without the 1000 row limit using pagination
-      let allItems: Item[] = [];
-      let from = 0;
-      const batchSize = 1000;
-      let hasMore = true;
-
-      while (hasMore) {
-        const { data, error } = await supabase
-          .from("items")
-          .select("*")
-          .eq("lista_id", listaId)
-          .range(from, from + batchSize - 1);
-
-        if (error) throw error;
-
-        if (data && data.length > 0) {
-          allItems = [...allItems, ...data];
-          from += batchSize;
-          hasMore = data.length === batchSize;
-        } else {
-          hasMore = false;
-        }
-      }
-
+      const [allItems, categoryData] = await Promise.all([fetchAllListItems(listaId), fetchListCategories(listaId)]);
       setItems(allItems);
+      setCategories(categoryData);
+      setCategoryScope(previous => previous.startsWith('category:') && !categoryData.some(category => `category:${category.name}` === previous) ? 'all' : previous);
     } catch (error: any) {
       toast.error("Erro ao carregar items: " + error.message);
     } finally {
@@ -104,7 +94,7 @@ export const GalleryTab = ({ listaId, listaNome = "lista" }: GalleryTabProps) =>
 
   // Filter and sort items
   const getFilteredItems = (mediaType: string) => {
-    let filtered = items.filter(item => item.media_type === mediaType);
+    let filtered = filterByCategory(items, categoryScope).filter(item => item.media_type === mediaType);
     
     // Apply date filters
     if (dateFrom) {
@@ -157,9 +147,9 @@ export const GalleryTab = ({ listaId, listaNome = "lista" }: GalleryTabProps) =>
     return filteredItems.slice(startIndex, startIndex + itemsPerPage);
   };
 
-  const pictures = useMemo(() => getFilteredItems('picture'), [items, searchQuery, sortField, sortOrder, dateFrom, dateTo]);
-  const gifs = useMemo(() => getFilteredItems('gif'), [items, searchQuery, sortField, sortOrder, dateFrom, dateTo]);
-  const videos = useMemo(() => getFilteredItems('video'), [items, searchQuery, sortField, sortOrder, dateFrom, dateTo]);
+  const pictures = useMemo(() => getFilteredItems('picture'), [items, searchQuery, sortField, sortOrder, dateFrom, dateTo, categoryScope]);
+  const gifs = useMemo(() => getFilteredItems('gif'), [items, searchQuery, sortField, sortOrder, dateFrom, dateTo, categoryScope]);
+  const videos = useMemo(() => getFilteredItems('video'), [items, searchQuery, sortField, sortOrder, dateFrom, dateTo, categoryScope]);
 
   const getCurrentFilteredItems = () => {
     switch (activeTab) {
@@ -278,6 +268,24 @@ export const GalleryTab = ({ listaId, listaNome = "lista" }: GalleryTabProps) =>
     });
   };
 
+  const assignCategory = async () => {
+    if (!selectedItems.size) return;
+    setAssigning(true);
+    try {
+      const ids = Array.from(selectedItems);
+      for (let index = 0; index < ids.length; index += 100) {
+        const { error } = await supabase.from('items')
+          .update({ category: bulkCategory === 'none' ? null : bulkCategory.slice('category:'.length) })
+          .eq('lista_id', listaId).in('id', ids.slice(index, index + 100));
+        if (error) throw error;
+      }
+      toast.success(`Categoria atualizada em ${ids.length} itens`);
+      setSelectedItems(new Set());
+      await loadItems();
+    } catch (error) { toast.error(error instanceof Error ? error.message : 'Não foi possível atribuir a categoria'); await loadItems(); }
+    finally { setAssigning(false); }
+  };
+
   const handleFullscreen = (item: Item) => {
     const index = currentFilteredItems.findIndex(i => i.id === item.id);
     setFullscreenIndex(index);
@@ -295,7 +303,8 @@ export const GalleryTab = ({ listaId, listaNome = "lista" }: GalleryTabProps) =>
   const handleReorder = async (reorderedItems: Item[]) => {
     // Update local state immediately for smooth UX
     const mediaType = getCurrentMediaType();
-    const otherItems = items.filter(item => item.media_type !== mediaType);
+    const reorderedIds = new Set(reorderedItems.map(item => item.id));
+    const otherItems = items.filter(item => !reorderedIds.has(item.id));
     const updatedItems = reorderedItems.map((item, index) => ({
       ...item,
       sort_order: index + 1
@@ -408,6 +417,19 @@ export const GalleryTab = ({ listaId, listaNome = "lista" }: GalleryTabProps) =>
           </Button>
         )}
       </div>
+
+      <div className="flex flex-wrap items-center gap-2" aria-label="Categorias da lista">
+        <Button size="sm" variant={categoryScope === 'all' ? 'default' : 'outline'} onClick={() => setCategoryScope('all')}>Todas ({items.length})</Button>
+        <Button size="sm" variant={categoryScope === 'none' ? 'default' : 'outline'} onClick={() => setCategoryScope('none')}>Sem categoria ({filterByCategory(items, 'none').length})</Button>
+        {categories.map(category => <Button key={category.id} size="sm" className="max-w-full h-auto min-h-9 whitespace-normal break-words" variant={categoryScope === `category:${category.name}` ? 'default' : 'outline'}
+          onClick={() => setCategoryScope(`category:${category.name}`)}>{category.name} ({filterByCategory(items, `category:${category.name}`).length})</Button>)}
+        <Button variant="outline" size="sm" onClick={() => setManagerOpen(true)}><Tags className="mr-2 h-4 w-4" />Categorias</Button>
+      </div>
+      {selectedItems.size > 0 && <div className="flex flex-wrap items-center gap-2">
+        <Label htmlFor="bulk-category">Categoria dos selecionados ({selectedItems.size})</Label>
+        <div className="w-52"><CategorySelect id="bulk-category" categories={categories} value={bulkCategory} onChange={setBulkCategory} disabled={assigning} /></div>
+        <Button variant="outline" onClick={assignCategory} disabled={assigning}>{assigning ? 'A guardar...' : 'Aplicar categoria'}</Button>
+      </div>}
 
       {/* Stats */}
       <div className="grid grid-cols-4 gap-4">
@@ -530,28 +552,38 @@ export const GalleryTab = ({ listaId, listaNome = "lista" }: GalleryTabProps) =>
       />
 
       <ExportDialog
+        key={`export-${exportDialogOpen}-${categoryScope}`}
         open={exportDialogOpen}
         onOpenChange={setExportDialogOpen}
         listaId={listaId}
         listaNome={listaNome}
+        categories={categories}
+        initialScope={categoryScope}
       />
 
       <CreateItemDialog
+        key={`create-${createDialogOpen}-${categoryScope}`}
         open={createDialogOpen}
         onOpenChange={setCreateDialogOpen}
         listaId={listaId}
         defaultMediaType={getCurrentMediaType()}
         onSuccess={loadItems}
+        categories={categories}
+        defaultCategory={categoryScope.startsWith('category:') ? categoryScope.slice('category:'.length) : null}
       />
 
       {selectedItem && (
         <ItemDetailDialog
+          key={selectedItem.id}
           item={selectedItem}
           open={!!selectedItem}
           onOpenChange={(open) => !open && setSelectedItem(null)}
           onSuccess={loadItems}
+          categories={categories}
         />
       )}
+
+      <CategoryManager open={managerOpen} onOpenChange={setManagerOpen} listaId={listaId} categories={categories} onSuccess={loadItems} />
 
       {fullscreenItem && (
         <FullscreenPreview

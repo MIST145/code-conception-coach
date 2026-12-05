@@ -7,6 +7,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Search, Plus, X } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
+import { fetchAllListItems } from '@/lib/listItems';
+import { fetchAllRows } from '@/lib/listData';
 
 interface Album {
   id: string;
@@ -51,22 +53,14 @@ export const AlbumItemsDialog = ({
     setLoading(true);
     try {
       // Load items in album
-      const { data: albumData, error: albumError } = await supabase
-        .from("album_items")
-        .select("item_key")
-        .eq("album_id", album.id);
-
-      if (albumError) throw albumError;
+      const albumData = await fetchAllRows((from, to) => supabase
+        .from('album_items').select('item_key').eq('album_id', album.id)
+        .order('item_key').range(from, to));
 
       const albumItemKeys = albumData.map((ai) => ai.item_key);
 
       // Load all items
-      const { data: itemsData, error: itemsError } = await supabase
-        .from("items")
-        .select("key, label, image")
-        .eq("lista_id", listaId);
-
-      if (itemsError) throw itemsError;
+      const itemsData = await fetchAllListItems(listaId);
 
       const inAlbum = itemsData.filter((item) => albumItemKeys.includes(item.key));
       const notInAlbum = itemsData.filter((item) => !albumItemKeys.includes(item.key));

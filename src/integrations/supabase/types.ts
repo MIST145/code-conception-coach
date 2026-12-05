@@ -73,6 +73,7 @@ export type Database = {
       }
       items: {
         Row: {
+          category: string | null
           created_at: string
           id: string
           image: string
@@ -85,6 +86,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          category?: string | null
           created_at?: string
           id?: string
           image: string
@@ -96,6 +98,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          category?: string | null
           created_at?: string
           id?: string
           image?: string
@@ -108,7 +111,44 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "items_category_fkey"
+            columns: ["lista_id", "category"]
+            isOneToOne: false
+            referencedRelation: "list_categories"
+            referencedColumns: ["lista_id", "name"]
+          },
+          {
             foreignKeyName: "items_lista_id_fkey"
+            columns: ["lista_id"]
+            isOneToOne: false
+            referencedRelation: "listas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      list_categories: {
+        Row: {
+          created_at: string
+          id: string
+          lista_id: string
+          name: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          lista_id: string
+          name: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          lista_id?: string
+          name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "list_categories_lista_id_fkey"
             columns: ["lista_id"]
             isOneToOne: false
             referencedRelation: "listas"

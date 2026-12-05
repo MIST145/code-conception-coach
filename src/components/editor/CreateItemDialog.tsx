@@ -6,6 +6,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { CategorySelect, type Category } from './CategorySelect';
+import type { CategoryScope } from '@/lib/listData';
 
 interface CreateItemDialogProps {
   open: boolean;
@@ -13,6 +15,8 @@ interface CreateItemDialogProps {
   listaId: string;
   defaultMediaType?: 'picture' | 'gif' | 'video';
   onSuccess: () => void;
+  categories: Category[];
+  defaultCategory?: string | null;
 }
 
 export const CreateItemDialog = ({ 
@@ -20,13 +24,16 @@ export const CreateItemDialog = ({
   onOpenChange, 
   listaId, 
   defaultMediaType = 'picture',
-  onSuccess 
+  onSuccess,
+  categories,
+  defaultCategory = null,
 }: CreateItemDialogProps) => {
   const [key, setKey] = useState("");
   const [label, setLabel] = useState("");
   const [image, setImage] = useState("");
   const [mediaType, setMediaType] = useState<string>(defaultMediaType);
   const [loading, setLoading] = useState(false);
+  const [category, setCategory] = useState<CategoryScope>(defaultCategory ? `category:${defaultCategory}` : 'none');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -39,6 +46,7 @@ export const CreateItemDialog = ({
         label: label.trim(),
         image: image.trim(),
         media_type: mediaType,
+        category: category === 'none' ? null : category.slice('category:'.length),
       });
 
       if (error) throw error;
@@ -111,6 +119,10 @@ export const CreateItemDialog = ({
             </Select>
           </div>
           <DialogFooter>
+            <div className="w-full space-y-2 mb-2">
+              <Label htmlFor="create-category">Categoria</Label>
+              <CategorySelect id="create-category" categories={categories} value={category} onChange={setCategory} disabled={loading} />
+            </div>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancelar
             </Button>

@@ -2,7 +2,9 @@ import { useEffect, useState, useMemo } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { supabase } from "@/integrations/supabase/client";
+import { fetchAllListItems, fetchListCategories } from '@/lib/listItems';
+import { filterByCategory, type CategoryScope } from '@/lib/listData';
+import { CategorySelect, type Category } from './CategorySelect';
 import { toast } from "sonner";
 import { Copy, Download, FileJson, FileCode, Search, FileText } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -18,12 +20,15 @@ interface Item {
   label: string;
   image: string;
   media_type: string;
+  category?: string | null;
 }
 
 export const CodeTab = ({ listaId, listaNome = "lista" }: CodeTabProps) => {
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [scope, setScope] = useState<CategoryScope>('all');
 
   useEffect(() => {
     loadData();
@@ -31,13 +36,9 @@ export const CodeTab = ({ listaId, listaNome = "lista" }: CodeTabProps) => {
 
   const loadData = async () => {
     try {
-      const { data, error } = await supabase
-        .from("items")
-        .select("key, label, image, media_type")
-        .eq("lista_id", listaId);
-
-      if (error) throw error;
-      setItems(data || []);
+      const [data, categoryData] = await Promise.all([fetchAllListItems(listaId), fetchListCategories(listaId)]);
+      setItems(data);
+      setCategories(categoryData);
     } catch (error: any) {
       toast.error("Erro ao carregar dados: " + error.message);
     } finally {
@@ -46,16 +47,17 @@ export const CodeTab = ({ listaId, listaNome = "lista" }: CodeTabProps) => {
   };
 
   const filteredItems = useMemo(() => {
-    if (!searchQuery.trim()) return items;
+    const scopedItems = filterByCategory(items, scope);
+    if (!searchQuery.trim()) return scopedItems;
     
     const query = searchQuery.toLowerCase();
-    return items.filter(
+    return scopedItems.filter(
       (item) =>
         item.label.toLowerCase().includes(query) ||
         item.key.toLowerCase().includes(query) ||
         item.image.toLowerCase().includes(query)
     );
-  }, [items, searchQuery]);
+  }, [items, searchQuery, scope]);
 
   const pictures: ParsedItem[] = filteredItems
     .filter(i => i.media_type === 'picture')
@@ -123,6 +125,9 @@ export const CodeTab = ({ listaId, listaNome = "lista" }: CodeTabProps) => {
           </div>
         </div>
 
+        <div className="max-w-sm mb-4">
+          <CategorySelect allowAll categories={categories} value={scope} onChange={setScope} />
+        </div>
         <Tabs defaultValue="lua" className="w-full">
           <TabsList className="grid w-full grid-cols-3">
             <TabsTrigger value="lua" className="flex items-center gap-2">

@@ -10,7 +10,9 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { Download, FileCode, FileJson, FileText } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { fetchAllListItems } from '@/lib/listItems';
+import { filterByCategory, type CategoryScope } from '@/lib/listData';
+import { CategorySelect, type Category } from './CategorySelect';
 import { generateLuaExport, generateJsonExport, ParsedItem } from "@/lib/fileParser";
 
 interface ExportDialogProps {
@@ -18,23 +20,19 @@ interface ExportDialogProps {
   onOpenChange: (open: boolean) => void;
   listaId: string;
   listaNome: string;
+  categories: Category[];
+  initialScope?: CategoryScope;
 }
 
-export const ExportDialog = ({ open, onOpenChange, listaId, listaNome }: ExportDialogProps) => {
+export const ExportDialog = ({ open, onOpenChange, listaId, listaNome, categories, initialScope = 'all' }: ExportDialogProps) => {
   const [format, setFormat] = useState<'lua' | 'json' | 'txt'>('lua');
   const [loading, setLoading] = useState(false);
+  const [scope, setScope] = useState<CategoryScope>(initialScope);
 
   const handleExport = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from("items")
-        .select("key, label, image, media_type")
-        .eq("lista_id", listaId);
-
-      if (error) throw error;
-
-      const items = data || [];
+      const items = filterByCategory(await fetchAllListItems(listaId), scope);
       
       const pictures: ParsedItem[] = items
         .filter(i => i.media_type === 'picture')
@@ -66,6 +64,10 @@ export const ExportDialog = ({ open, onOpenChange, listaId, listaNome }: ExportD
           break;
       }
 
+      if (scope !== 'all') {
+        const suffix = scope === 'none' ? 'sem_categoria' : scope.slice('category:'.length).replace(/[^\p{L}\p{N}_-]+/gu, '_');
+        filename = filename.replace('_export.', `_${suffix}_export.`);
+      }
       const blob = new Blob([content], { type: "text/plain" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -76,7 +78,7 @@ export const ExportDialog = ({ open, onOpenChange, listaId, listaNome }: ExportD
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
       
-      toast.success(`Ficheiro ${filename} exportado!`);
+      toast.success(`Ficheiro ${filename} exportado com ${items.length} itens!`);
       onOpenChange(false);
     } catch (error: any) {
       toast.error("Erro ao exportar: " + error.message);
@@ -96,6 +98,10 @@ export const ExportDialog = ({ open, onOpenChange, listaId, listaNome }: ExportD
         </DialogHeader>
 
         <div className="space-y-4 py-4">
+          <div className="space-y-2">
+            <Label htmlFor="export-category">Exportar</Label>
+            <CategorySelect id="export-category" allowAll categories={categories} value={scope} onChange={setScope} disabled={loading} />
+          </div>
           <div>
             <Label className="text-sm font-medium mb-3 block">Formato do ficheiro</Label>
             <RadioGroup value={format} onValueChange={(v) => setFormat(v as 'lua' | 'json' | 'txt')}>
